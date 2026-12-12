@@ -1,0 +1,74 @@
+{
+  "track": {
+    "title": "Redbone",
+    "artists": "Childish Gambino",
+    "album": "Awaken, My Love!",
+    "durationMs": 326000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "r1",
+      "url": "https://www.youtube.com/watch?v=r1",
+      "title": "Childish Gambino - Redbone (Official Audio)",
+      "channel": "Childish Gambino",
+      "durationMs": 326000,
+      "viewCount": 400000000
+    },
+    {
+      "videoId": "r2",
+      "url": "https://www.youtube.com/watch?v=r2",
+      "title": "Redbone",
+      "channel": "Childish Gambino - Topic",
+      "durationMs": 325000,
+      "viewCount": 30000000
+    }
+  ],
+  "expectedScores": {
+    "r1": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        132,
+        0
+      ]
+    },
+    "r2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "r1",
+    "r2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=r1",
+    "score": 132,
+    "reasons": [
+      "title",
+      "artist",
+      "official-ish",
+      "duration-exact"
+    ]
+  }
+}

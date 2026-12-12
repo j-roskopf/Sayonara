@@ -1,0 +1,18 @@
+insertTrack:
+INSERT INTO job_tracks(id, job_id, idx, selected, metadata, planned_path, duplicate, state, `match`,
+  candidates, warnings, attempts, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateTrack:
+UPDATE job_tracks SET selected = ?, metadata = ?, planned_path = ?, duplicate = ?, state = ?,
+  `match` = ?, candidates = ?, warnings = ?, attempts = ?, updated_at = ?
+WHERE id = ?;
+
+getTrack:
+SELECT * FROM job_tracks WHERE id = ?;
+
+listTracks:
+SELECT * FROM job_tracks WHERE job_id = ? ORDER BY idx ASC;
+
+deleteTracks:
+DELETE FROM job_tracks WHERE job_id = ?;

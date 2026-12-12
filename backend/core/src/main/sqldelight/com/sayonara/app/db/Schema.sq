@@ -1,0 +1,32 @@
+CREATE TABLE jobs (
+  id TEXT PRIMARY KEY, state TEXT NOT NULL, source_kind TEXT NOT NULL, source_input TEXT NOT NULL,
+  source_title TEXT, playlist_title TEXT, template TEXT NOT NULL, quality TEXT NOT NULL,
+  force_redownload INTEGER NOT NULL DEFAULT 0, plex_status TEXT NOT NULL, plex_report TEXT,
+  error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT
+);
+CREATE INDEX jobs_state ON jobs(state);
+CREATE INDEX jobs_updated ON jobs(updated_at);
+
+CREATE TABLE job_tracks (
+  id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL, selected INTEGER NOT NULL, metadata TEXT NOT NULL,
+  planned_path TEXT NOT NULL, duplicate TEXT NOT NULL, state TEXT NOT NULL,
+  `match` TEXT, candidates TEXT, warnings TEXT, attempts INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL
+);
+CREATE INDEX job_tracks_job ON job_tracks(job_id, idx);
+
+CREATE TABLE published_tracks (
+  id TEXT PRIMARY KEY, relative_path TEXT NOT NULL UNIQUE, norm_key TEXT NOT NULL,
+  spotify_track_id TEXT, recording_mbid TEXT, youtube_video_id TEXT,
+  title TEXT NOT NULL, artists TEXT NOT NULL, album TEXT, job_id TEXT, template TEXT NOT NULL,
+  quality TEXT NOT NULL, size_bytes INTEGER NOT NULL, published_at TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX published_norm ON published_tracks(norm_key);
+CREATE INDEX published_spotify ON published_tracks(spotify_track_id);
+CREATE INDEX published_mbid ON published_tracks(recording_mbid);
+CREATE INDEX published_yt ON published_tracks(youtube_video_id);
+
+CREATE TABLE uploads (id TEXT PRIMARY KEY, filename TEXT NOT NULL, path TEXT NOT NULL, row_count INTEGER NOT NULL, expires_at TEXT NOT NULL);
+CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, json TEXT NOT NULL);
+CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, json TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE ytdlp_state (id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT, last_check_at TEXT, last_result TEXT);

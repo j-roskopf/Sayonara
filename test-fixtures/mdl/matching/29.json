@@ -1,0 +1,74 @@
+{
+  "track": {
+    "title": "Comfortably Numb",
+    "artists": "Pink Floyd",
+    "album": "The Wall",
+    "durationMs": 382000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "cn1",
+      "url": "https://www.youtube.com/watch?v=cn1",
+      "title": "Pink Floyd - Comfortably Numb (Official Audio)",
+      "channel": "Pink Floyd",
+      "durationMs": 382000,
+      "viewCount": 100000000
+    },
+    {
+      "videoId": "cn2",
+      "url": "https://www.youtube.com/watch?v=cn2",
+      "title": "Comfortably Numb",
+      "channel": "Pink Floyd - Topic",
+      "durationMs": 383000,
+      "viewCount": 20000000
+    }
+  ],
+  "expectedScores": {
+    "cn1": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        132,
+        0
+      ]
+    },
+    "cn2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "cn1",
+    "cn2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=cn1",
+    "score": 132,
+    "reasons": [
+      "title",
+      "artist",
+      "official-ish",
+      "duration-exact"
+    ]
+  }
+}

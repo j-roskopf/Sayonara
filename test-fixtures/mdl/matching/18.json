@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Take Five",
+    "artists": "The Dave Brubeck Quartet",
+    "album": "Time Out",
+    "durationMs": 324000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "db1",
+      "url": "https://www.youtube.com/watch?v=db1",
+      "title": "The Dave Brubeck Quartet - Take Five",
+      "channel": "Dave Brubeck",
+      "durationMs": 324000,
+      "viewCount": 20000000
+    },
+    {
+      "videoId": "db2",
+      "url": "https://www.youtube.com/watch?v=db2",
+      "title": "Take Five",
+      "channel": "Dave Brubeck - Topic",
+      "durationMs": 325000,
+      "viewCount": 3000000
+    }
+  ],
+  "expectedScores": {
+    "db1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "db2": {
+      "score": 113,
+      "reasons": [
+        "title",
+        "partial-artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        4,
+        -1000,
+        113,
+        2
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "db1",
+    "db2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=db1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

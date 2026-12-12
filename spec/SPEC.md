@@ -1,0 +1,902 @@
+# Spec: Sayonara — V1
+
+Status: proposed
+Capability map: [`capability-map.md`](capability-map.md)
+
+## 0. References
+
+| Reference | What to take from it | Pinned commit |
+|---|---|---|
+| [j-roskopf/Phoebe](https://github.com/j-roskopf/Phoebe) | Architecture, Gradle conventions, version catalog, module layout, DI (Metro), Navigation 3, design system, test tooling, CI shape, `backend/` Ktor pattern | `73114286b2e6da2b769de3d9149e0059cc2f0fa2` |
+| [j-roskopf/MDL](https://github.com/j-roskopf/MDL) | Download behaviour to port: source parsing, YouTube scoring/ranking, yt-dlp flags, tagging, Plex sync, Docker/TrueNAS setup | `eae5573e76cfb126f7041d642e861c6f0032865c` |
+
+MDL is the **behavioural oracle**. Wherever this spec says "MDL parity", the Kotlin port must reproduce `downloader.py` at the pinned commit, and the port's tests must use fixtures that show it (see §12.3). Phoebe is the **structural template**. Wherever this spec says "as in Phoebe", copy that structure and rename `phoebe`/`Phoebe` to `sayonara`/`Sayonara`.
+
+---
+
+## 1. Objective
+
+Sayonara is a self-hosted music downloader. A server in Docker on the user's TrueNAS box turns Spotify, YouTube Music and ListenBrainz sources into tagged MP3 files. It writes them straight into the NAS music library using a folder layout the user configures. Apps for Android, iOS, desktop (macOS, Windows, Linux) and the web control the server.
+
+It replaces running `downloader.py` by hand. It does **not** replace MDL's weekly scheduled run in V1; that run stays in the MDL container.
+
+### User stories
+
+1. **Paste and preview.** I paste a Spotify album URL into the app and tap Resolve. I see every track with the exact library path it will get and an "already in library" badge where it applies. I untick two tracks and tap Download.
+2. **Watch progress.** I watch each track go through matching → downloading → tagging → published live, from my phone while away from my desk.
+3. **Fix bad matches.** A ListenBrainz track's best YouTube match scores below my threshold. The job keeps going without it, and the track waits in Needs review with the top candidates (title, channel, duration, score, reasons). I pick one, or paste a URL, or skip it.
+4. **Configure layout.** I set my library layout once (for example `{artist}/{album}/{track:02} - {title}`) with a live preview. For one playlist job I override it with a playlist preset.
+5. **Lands on the NAS.** Finished tracks land in the NAS music share, owned by the right user and group. Partial downloads never appear there.
+6. **Plex catches up.** When a job finishes, Plex refreshes only the touched album folders, waits for them to be indexed, and gets a playlist named after the source.
+7. **Share from other apps.** On Android or iOS I share a Spotify or YouTube Music link from those apps straight into Sayonara.
+8. **See what I got.** A Downloaded screen lets me search what Sayonara has published, re-download a track, or delete it from the library.
+9. **Keep yt-dlp working.** The server updates yt-dlp on start and daily. Settings shows the installed version and has an Update now button.
+
+### What success looks like
+
+The end-to-end verification in §14 passes: a fresh `docker compose up` on a Linux host, plus each client, drives a real job from paste to a tagged MP3 in the library folder, with Plex sync against a fake Plex server. All of this is covered by automated tests.
+
+---
+
+## 2. Decisions log (from the grilling session, 2026-12-12)
+
+| # | Topic | Decision |
+|---|---|---|
+| D1 | Engine location | **Server-first.** A Ktor server in Docker on the NAS runs yt-dlp. All four client platforms are thin remote clients. No on-device downloading. |
+| D2 | MDL reuse | **Port to Kotlin.** Call the `yt-dlp` CLI as a subprocess with MDL's flags. Port parsers, scoring and Plex sync one-to-one with tests. Use jaudiotagger instead of MDL's hand-rolled ID3 writer. |
+| D3 | Sources | **Exactly MDL's set:** Spotify track/album/playlist URLs and `spotify:` URIs; Spotify CSV export; YouTube Music / YouTube `playlist?list=` and `watch?v=` URLs (MDL parity, including plain youtube.com); ListenBrainz `listenbrainz:USER`, `listenbrainz:createdfor:USER`, `listenbrainz:user:USER`, `listenbrainz:playlist:MBID` and listenbrainz.org playlist/user URLs. |
+| D4 | Format | **MP3 only**, with a quality setting: V0 VBR (default, MDL parity), 320 kbps CBR, 192 kbps CBR. |
+| D5 | Layout | **Path template + presets + live preview.** One global default; per-job override picked from presets or a custom template in the Resolve preview. Each job stores the template it used. |
+| D6 | NAS move | **Staging then publish, per track, to a mounted path.** A `Destination` interface exists; only `MountedPathDestination` ships. |
+| D7 | Plex | **Same Plex features as MDL:** targeted folder refresh, index wait, playlist create/replace, title lock, plus a Test connection action. Off until configured. |
+| D8 | Scheduling | **None in V1.** |
+| D9 | Auth | **One bearer token** generated by the server; clients keep it in platform secure storage. Server reached over LAN or Tailscale; plain HTTP is fine, HTTPS via reverse proxy also works. |
+| D10 | Web | **In V1, served by the server** at `/` on the same origin as `/api`. No CORS. |
+| D11 | Duplicates | **Path or database record ⇒ skip**, shown as "Skipped (already in library)" with the existing path. A per-job "force re-download" toggle overrides this. |
+| D12 | Low-score match | **Needs-review state** with stored candidates. The rest of the job keeps going. |
+| D13 | Job flow | **Resolve → review → download.** A "Download immediately" toggle skips the preview. |
+| D14 | Secrets | **Env vars seed and override; app Settings can set them; the API is write-only** (it reports set/not set and source, never the value). cookies.txt can be uploaded from the app. |
+| D15 | Notifications | **In-app only.** |
+| D16 | Share targets | **Android `ACTION_SEND` and an iOS Share Extension.** Every platform also detects a supported link on the clipboard. |
+| D17 | Library UI | **Downloaded history** of what Sayonara published: search, re-download, delete from library. No browsing of the whole NAS folder. |
+| D18 | yt-dlp updates | **On start + daily idle check + Update now button**, with version and last check shown. A failed update keeps the current version and shows a warning. |
+| D19 | CI/release | **PR checks matrix + GHCR server image** with the Wasm app bundled inside. Native installers are built locally. |
+| D20 | Design | **Phoebe's design system, trimmed:** light/dark, one accent color, adaptive shell (sidebar on desktop/web, bottom bar on mobile). |
+
+Technical defaults accepted with the decisions: `com.sayonara.app.*` packages; Phoebe's version catalog; shared KMP `:api` module; SSE for live events with a polling fallback; the server owns all state (SQLite via SQLDelight), and clients keep only the server URL, token and UI prefs; default concurrency of 2 tracks; `PUID`/`PGID`/`UMASK`; a fake `yt-dlp` for every automated test; jaudiotagger writing ID3v2.3.
+
+---
+
+## 3. Architecture
+
+```
+ ┌──────────── Clients (Compose Multiplatform) ────────────┐
+ │ Android   iOS(+ShareExt)   Desktop(JVM)   Web(Wasm)      │
+ │   └──────────┴─────── :composeApp ──────────┘            │
+ │   feature:* → data:server → data:network (Ktor client)   │
+ │                     │ uses :api models, :core:layout      │
+ └─────────────────────┼────────────────────────────────────┘
+                       │ HTTPS/HTTP  Authorization: Bearer <token>
+                       │ REST /api/*  +  SSE /api/events
+ ┌─────────────────────▼──── Docker on TrueNAS ─────────────┐
+ │ :backend:app (Ktor/Netty)  serves /api + Wasm bundle at / │
+ │   job-engine ─┬─ sources (Spotify, CSV, YTM, ListenBrainz)│
+ │               ├─ matching (MDL scoring)                   │
+ │               ├─ ytdlp-runtime ──► yt-dlp + ffmpeg + deno │
+ │               ├─ tagging (jaudiotagger)                   │
+ │               ├─ publish ──► /staging ──► /music (NAS)    │
+ │               └─ plex-sync ──► Plex HTTP API              │
+ │   SQLite (/config/sayonara.db)  secrets/token (/config)   │
+ └───────────────────────────────────────────────────────────┘
+```
+
+Key rules:
+
+- **The server is the only source of truth.** Clients cache nothing beyond the server URL, token, theme and last-used template choice. Every screen loads from the API and updates from SSE.
+- **`:api` is the contract.** Every request and response body and every SSE event is a `@Serializable` class in `:api` (KMP: android, ios, desktop/jvm, wasmJs). The server compiles against the JVM variant.
+- **`:core:layout` is shared.** The client uses it for an instant template preview with sample data. The server uses it for the real paths. They produce identical output by construction.
+- **No shell.** yt-dlp is always launched with `ProcessBuilder(listOf(...))`, never through `sh -c`. User-supplied strings are only ever single argv elements.
+
+---
+
+## 4. Tech stack
+
+Copy `gradle/libs.versions.toml` from Phoebe at the pinned commit. Remove entries Sayonara doesn't use (media3, cast, lwjgl, jnativehook, javafx, soundlibs, jflac, maps, haze if unused, chromecast, sentry unless kept) and add the entries below. Don't bump versions while porting. Upgrades are a separate change.
+
+| Concern | Choice (version from Phoebe's catalog unless noted) |
+|---|---|
+| Language | Kotlin 2.4.0, JDK toolchain 22 (Android `jvmTarget` 17) |
+| UI | Compose Multiplatform 1.12.0, Material3 1.12.0-alpha03 |
+| Navigation | `org.jetbrains.androidx.navigation3:navigation3-ui` 1.2.0-alpha02 |
+| DI | Metro 1.2.0 (`dev.zacsweers.metro`) on clients **and** server |
+| State | `org.jetbrains.androidx.lifecycle` 2.11.0 ViewModels, `StateFlow` |
+| Networking (client) | Ktor client 3.3.2: OkHttp (Android), Darwin (iOS), Java or CIO (desktop), JS (wasm); `ktor-client-content-negotiation`, `ktor-serialization-kotlinx-json`, Ktor SSE plugin |
+| Networking (server) | Ktor server 3.3.2 Netty; `server-sse`, `server-auth`, `server-status-pages`, `server-call-logging`, `server-partial-content` (static), `server-content-negotiation` |
+| Serialization | kotlinx-serialization-json 1.9.0 |
+| Coroutines | kotlinx-coroutines 1.10.2 |
+| Server DB | SQLDelight 2.2.1 with `sqlite-driver` (JDBC) at `/config/sayonara.db`, WAL mode |
+| Tagging | `net.jthink:jaudiotagger` 3.0.1 |
+| Images (client) | Coil 3.5.0 (`coil-compose`, `coil-network-ktor3`) for artwork thumbnails |
+| Testing | `kotlin-test`, coroutines-test, `ktor-client-mock`, `ktor-server-test-host`, Robolectric 4.16.1, Roborazzi 1.60.0, Compose UI test, Playwright ^1.60 (web) |
+| External binaries (server image) | `yt-dlp[default]` (pip, in a venv), `ffmpeg`, Deno (for YouTube's JS challenges, as in MDL's Dockerfile) |
+| Logging (server) | slf4j-simple 2.0.17, as in Phoebe's backend convention |
+
+New catalog entries to add: `ktor-server-sse`, `ktor-server-auth`, `ktor-server-call-logging`, `ktor-server-partial-content`, `ktor-client-sse` (part of ktor-client-core in 3.x; verify), `sqldelight-sqlite-driver` (already present), `ktor-client-okhttp`/`darwin`/`js`/`java` (present).
+
+---
+
+## 5. Commands
+
+All commands run from the repo root. Mirror Phoebe's `package.json` script names.
+
+```bash
+# Build everything that has a desktop target + run all JVM/desktop unit tests
+./gradlew desktopTest
+
+# Server
+./gradlew :backend:app:test                         # server unit + integration tests (fake yt-dlp)
+./gradlew :backend:app:run                          # run server locally (reads env; see §10)
+./gradlew :backend:app:installDist                  # server distribution for Docker
+
+# Shared modules on every target
+./gradlew :api:allTests :core:layout:allTests
+
+# Clients
+./gradlew :composeApp:run                           # desktop app
+./gradlew :composeApp:wasmJsBrowserDevelopmentRun   # web app dev server (points at SAYONARA_DEV_SERVER_URL)
+./gradlew :androidApp:installDebug                  # Android
+open iosApp/iosApp.xcodeproj                        # iOS (scheme: iosApp; ShareExtension target included)
+./gradlew :composeApp:wasmJsBrowserDistribution     # production web bundle → composeApp/build/dist/wasmJs/productionExecutable
+
+# Client tests
+./gradlew :composeApp:wasmJsBrowserTest
+./gradlew testAndroidHostTest
+./gradlew :composeApp:verifyRoborazziDesktop
+./gradlew :composeApp:verifyRoborazziAndroidHostTest
+./gradlew :composeApp:recordRoborazziDesktop :composeApp:recordRoborazziAndroidHostTest   # update baselines
+npm run web:screenshots                             # Playwright against server-served bundle
+npm run web:e2e                                     # Playwright end-to-end against a fake-yt-dlp server
+
+# Native packages (local only in V1)
+./gradlew :composeApp:packageDistributionForCurrentOS   # DMG / MSI / DEB
+./gradlew :androidApp:assembleRelease
+
+# Docker
+./gradlew :composeApp:wasmJsBrowserDistribution && docker build -f backend/Dockerfile -t sayonara:dev .
+docker compose -f docker-compose.example.yml up
+```
+
+---
+
+## 6. Project structure
+
+```
+Sayonara/
+├── spec/                          SPEC.md, capability-map.md, delta specs
+├── build-logic/convention/        sayonara.{kmp.library,compose.library,domain,data,feature,ui,metro,sqldelight,backend,backend.library}.gradle.kts
+│                                   + sayonara/ConventionHelpers.kt (copy of Phoebe's, renamed)
+├── gradle/libs.versions.toml
+├── settings.gradle.kts            all modules
+├── settings.backend.gradle.kts    backend/* + :api + :core:layout only (used by Docker build, as in Phoebe)
+├── api/                           :api — KMP @Serializable wire models, route paths, SSE event types, ApiError, SourceParser
+├── core/
+│   ├── layout/                    :core:layout — template parser/renderer, presets, sanitizer, artist/title normalizers (MDL port)
+│   ├── di/                        :core:di — Metro AppGraph for clients
+│   └── platform/                  :core:platform — SecureCredentialStore, PlatformStorage, ClipboardReader, SharedLinkInbox, FilePicker (expect/actual)
+├── domain/                        :domain — client-side domain models and repository interfaces
+├── data/
+│   ├── network/                   :data:network — HttpClient factory, auth plugin, SSE connection with reconnect
+│   ├── server/                    :data:server — SayonaraApi + repositories (Jobs, Library, Settings, Server)
+│   └── settings/                  :data:settings — local prefs (server URL, theme, last template choice)
+├── navigation/                    :navigation — SayonaraRoute (NavKey), SayonaraNavigator, web routes
+├── ui/
+│   ├── core/                      :ui:core — theme tokens, typography, shells, shared components (copied/trimmed from Phoebe)
+│   └── preview/                   :ui:preview — preview fixtures (desktop/android only, as in Phoebe)
+├── feature/
+│   ├── connect/                   server URL + token onboarding, connection test
+│   ├── newjob/                    source input, CSV upload, Resolve preview, template override, start
+│   ├── jobs/                      jobs list, job detail, live progress, Needs-review, retry/cancel
+│   ├── library/                   Downloaded history
+│   └── settings/                  server connection, layout, downloads, matching, credentials, Plex, yt-dlp, appearance, about
+├── composeApp/                    app root (SayonaraRoot, NavDisplay, platform entry points), screenshot tests
+├── androidApp/                    Android application module (share target activity alias)
+├── iosApp/                        Xcode project: iosApp target + ShareExtension target, App Group, keychain group
+├── backend/
+│   ├── core/                      :backend:core — config, env, auth, SQLDelight DB, settings/secrets store, SayonaraBackendFeature interface
+│   ├── ytdlp/                     :backend:ytdlp — YtDlp interface, ProcessYtDlp, progress parser, updater, cookies
+│   ├── sources/                   :backend:sources — SpotifyClient, CsvReader, YouTubeMusicReader, ListenBrainzClient (parsing comes from :api)
+│   ├── matching/                  :backend:matching — candidate search, MatchScorer, MatchRanker
+│   ├── tagging/                   :backend:tagging — Mp3Tagger (jaudiotagger), ArtworkFetcher
+│   ├── publish/                   :backend:publish — StagingArea, Destination, MountedPathDestination, DuplicateIndex
+│   ├── jobs/                      :backend:jobs — JobEngine, TrackPipeline, JobEventBus, state machines
+│   ├── plex/                      :backend:plex — PlexClient, PlexSync, PathMap, PlexConnectionTest
+│   ├── app/                       :backend:app — Main.kt, routing, static web, wiring
+│   ├── testing/                   :backend:testing — fake-yt-dlp executable + FakeYtDlp, fixtures, FakePlexServer
+│   └── Dockerfile, entrypoint.sh
+├── test-fixtures/mdl/             JSON fixtures recorded from yt-dlp/Spotify/ListenBrainz/Plex responses + expected outputs
+├── docs/                          compose-architecture.md (copied & renamed), github-actions.md, nas-setup.md
+├── .github/workflows/             pr-checks.yml, release.yml
+├── docker-compose.example.yml
+├── package.json, playwright.config.ts, web-tests/
+└── .agents/skills/                copy Phoebe's Compose/Kotlin skills folder verbatim
+```
+
+Namespaces follow Phoebe's `libraryNamespace()`: module `:feature:newjob` → `com.sayonara.feature.newjob`. Kotlin packages are `com.sayonara.app.<area>`.
+
+---
+
+## 7. Module requirements
+
+Each module has requirements (R) and acceptance criteria (AC). An AC is satisfied only by an automated test unless it is marked *(manual)*.
+
+### 7.1 `foundation`
+
+R1. Copy Phoebe's `build-logic` with every `phoebe` identifier renamed to `sayonara`, including `phoebeIosTargets` → `sayonaraIosTargets`.
+R2. All KMP library modules target `android`, `desktop` (jvm), `wasmJs` and `iosArm64` + `iosSimulatorArm64`, exactly as `configurePhoebeKmp` does.
+R3. Add `sayonara.backend` and `sayonara.backend.library` conventions (JVM 22, Ktor server deps), as in Phoebe.
+R4. Copy Phoebe's `.agents/skills`, `docs/compose-architecture.md` (renamed) and the `.claude/settings.json` hooks.
+
+AC1. `./gradlew help` and `./gradlew -c settings.backend.gradle.kts :backend:app:installDist` both succeed on a machine with only a JDK (no Android SDK) for the backend settings.
+AC2. `./gradlew desktopTest` runs (an empty test per module is fine at this stage).
+
+### 7.2 `api-contract`
+
+R1. `:api` holds every DTO in §8, an `ApiError(code: String, message: String, details: Map<String,String>)` envelope, and an `ApiRoutes` object with the path constants.
+R2. Every DTO is `@Serializable` and `@Immutable`-safe: only `val`s, `List`, no platform types. Enums serialize as strings via `@SerialName`.
+R3. A sealed `ServerEvent` hierarchy is used for SSE (§8.3). Each event carries a monotonically increasing `seq: Long`.
+
+AC1. JSON round-trip tests for every DTO and event on desktop and wasmJs.
+AC2. A golden-JSON test pins the wire format of `JobDto` and `ServerEvent`, so changes to it are deliberate.
+
+### 7.3 `path-layout`
+
+The template engine and MDL's string rules, in pure Kotlin `commonMain`.
+
+R1. **Tokens.** Each renders from a `LayoutContext`:
+
+| Token | Value | Empty fallback |
+|---|---|---|
+| `{artist}` | primary artist: MDL `primary_artist_name` (split on `;`, `,`, `&`, `feat.`, `featuring`, `ft.`, `with`; first part) | `Unknown Artist` |
+| `{artists}` | full credit, `;` replaced by `, ` | `Unknown Artist` |
+| `{albumArtist}` | album artist if known, else `{artist}` | `Unknown Artist` |
+| `{album}` | album | `Unknown Album` |
+| `{title}` | title after MDL `clean_track_filename` (strip leading/trailing `artist -`/`- artist` for each credited artist) | `Unknown Track` |
+| `{track}` | track number | *collapses* |
+| `{disc}` | disc number | *collapses* |
+| `{year}` | 4-digit year | *collapses* |
+| `{playlist}` | source playlist title (ListenBrainz: MDL's `Weekly Playlist YYYY-MM-DD` rule) | *collapses* |
+
+R2. **Formatting.** `{track:02}` and `{disc:02}` zero-pad to the given width. No other format specifiers exist.
+R3. **Collapse rule.** When a collapsing token renders empty, remove it together with the run of separator characters (`space - _ . – —`) right after it in the same path segment. If the token is the last thing in its segment, remove the separator run right before it instead. A segment that ends up empty is dropped.
+  Examples: `{track:02} - {title}` with no track → `Title`; `{year} - {album}` with no year → `Album`; `{disc}-{track:02} - {title}` with no disc → `07 - Title`.
+R4. **Sanitizing (MDL `clean_path_part`, plus extras).** Per segment: NFC normalize; strip BOM; replace `< > : " / \ | ? *` and control characters with `-`; collapse whitespace; strip leading and trailing ` .-_`; append `_` to Windows reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM1–9`, `LPT1–9`, case-insensitive); truncate each segment to 200 UTF-8 bytes without splitting a code point. The fallbacks in R1 apply after sanitizing produces an empty string.
+R5. **Extension.** `.mp3` is always appended by the engine. Templates may not contain extensions.
+R6. **Validation** returns typed errors: unknown token; unclosed brace; bad format spec; absolute path (leading `/` or a drive letter); a `..` segment; missing `{title}`; empty template. The `.mp3` file name segment must contain `{title}`.
+R7. **Presets** (stable ids):
+
+| id | Name | Template |
+|---|---|---|
+| `artist-album-title` | Artist / Album / Title (MDL default) | `{artist}/{album}/{title}` |
+| `artist-album-numbered` | Artist / Album / NN - Title | `{artist}/{album}/{track:02} - {title}` |
+| `albumartist-year-album-numbered` | Album Artist / Year - Album / NN - Title | `{albumArtist}/{year} - {album}/{track:02} - {title}` |
+| `albumartist-album-disc-numbered` | Album Artist / Album / D-NN - Title | `{albumArtist}/{album}/{disc}-{track:02} - {title}` |
+| `playlist-flat` | Playlists / Playlist / Artist - Title | `Playlists/{playlist}/{artist} - {title}` |
+
+R8. `renderPath(template, context): RelativePath` and `preview(template, samples): List<PreviewRow>`. The samples include one track with every field, one with no track or year, one with featured artists, one with illegal characters, and one with a very long title.
+
+AC1. A table-driven test covers every token, every fallback, every collapse example, every sanitizer rule (including each reserved name) and every validation error, on desktop, wasmJs, Android host and iOS simulator.
+AC2. Parity test: for the MDL fixtures (`test-fixtures/mdl/paths.json`, generated by running MDL's `build_track_metadata` on 40 representative inputs), the `artist-album-title` preset produces exactly MDL's relative path.
+
+### 7.4 `server-core`
+
+R1. **Config** is read from env vars (§10). It validates on startup and fails fast with clear messages: the library dir must exist and be writable, and the staging dir must be writable.
+R2. **API token.** If `SAYONARA_API_TOKEN` is set, use it. Otherwise load `/config/api-token`, or generate 32 random bytes (base64url) on first start, write the file with 0600 permissions, and log it once at WARN: `Generated API token (shown once): …`. Compare tokens in constant time.
+R3. **Auth.** Every `/api/*` route except `GET /api/health` requires `Authorization: Bearer <token>`. SSE accepts `?access_token=` because browser `EventSource` can't set headers; strip it from access logs. A failed check returns 401 `ApiError(code="unauthorized")`.
+R4. **Database.** `SayonaraServerDatabase` (SQLDelight, JDBC SQLite, WAL, `foreign_keys=ON`) holds the tables in §9. Run migrations on startup with `.sqm` files and test them.
+R5. **Settings store.** Typed `ServerSettings` (§8.2) stored as a single JSON row, with a version for optimistic concurrency (`If-Match` → 409 on mismatch).
+R6. **Secrets store.** Keys: `spotify.clientId`, `spotify.clientSecret`, `plex.url`, `plex.token`, `youtube.cookies`. Stored in `/config/secrets.json` (0600). Env vars override (`SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `PLEX_URL`, `PLEX_TOKEN`; cookies via `SAYONARA_COOKIES_FILE`). The API exposes only `SecretStatus(key, isSet, source = Env|App|None, updatedAt)`. PUT sets a value, DELETE clears it, and nothing ever returns a value. Writing a key that is env-controlled returns 409 `secret_env_locked`.
+R7. **Static web.** Serve `SAYONARA_WEB_DIR` (default `/app/web`) at `/` with SPA fallback to `index.html` for non-`/api` paths, and correct `application/wasm` content types. If the directory is missing, serve a small HTML page that says the web UI isn't bundled.
+R8. **Errors.** StatusPages maps domain exceptions to `ApiError` with stable `code` strings (listed in §8.4). No stack traces in responses.
+R9. **Files.** Every file and directory the server creates in staging or the library has the configured `UMASK` applied. When the process runs as root, ownership is set to `PUID:PGID`; normally the entrypoint drops privileges so this isn't needed (§10). The owner is configurable only through `PUID`/`PGID`/`UMASK`, because it is applied before the JVM starts. `ServerInfo` exposes the effective `uid`, `gid` and `umask` so the app can show them read-only. On startup the server writes and deletes a probe file in the library root and logs a warning (also added to `ServerInfo.warnings`) if the file's owner doesn't match.
+R10. **Logging.** Log one line per HTTP call with method, path, status and duration, and per-track pipeline logs tagged `[job:<id> track:<n>]`. Never log tokens, secrets or cookie contents.
+
+AC1. A `ktor-server-test-host` test proves 401 without a token, 200 with one, `health` open, SSE `access_token` accepted, and constant-time comparison used (the code path calls `MessageDigest.isEqual`).
+AC2. Secrets tests: env override, write-only API, `secret_env_locked`, 0600 file permissions (POSIX only).
+AC4. `ServerInfo` reports the effective uid, gid and umask. An ownership-probe mismatch adds a warning (POSIX only; test with a fake owner lookup).
+AC3. Static hosting test: `/`, a deep link like `/jobs/123` falls back to index, `.wasm` content type, and `/api/unknown` returns a JSON 404 (not index.html).
+
+### 7.5 `ytdlp-runtime`
+
+R1. `interface YtDlp` exposes:
+  - `version(): String`
+  - `dumpJson(url, flatPlaylist: Boolean, playlistEnd: Int?): JsonElement`, wrapping `--dump-single-json --ignore-errors --no-warnings [--flat-playlist] [--playlist-end N]`
+  - `search(query, n): List<JsonObject>`, wrapping `ytsearch{n}:{query}` with `--flat-playlist --dump-single-json --skip-download --ignore-errors --no-warnings`
+  - `downloadAudio(url, outDir, quality, onProgress): Path`, wrapping `-x --audio-format mp3 --audio-quality {0|320K|192K} --no-playlist --newline --progress-template "download:SAYONARA|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s" -o "{outDir}/%(title).200B [%(id)s].%(ext)s" {url}`
+  Every call appends cookie args: `--cookies /config/cookies.txt` when a cookies secret is set.
+R2. **MDL query normalization.** The search query is `"{artists} - {title} {album}"` with MDL's `PUNCTUATION_TRANSLATION` applied (curly quotes to straight quotes, `…` removed).
+R3. **`ProcessYtDlp`** runs the binary from `SAYONARA_YTDLP_PATH` (default `/opt/yt-dlp/bin/yt-dlp`). It captures stderr (capped at 64 KB) for error messages, enforces timeouts (metadata 120 s, search 60 s, download 15 min), and cancels by destroying the process tree when the coroutine is cancelled.
+R4. **Error classification** maps stderr into `YtDlpError` kinds `SignInRequired` ("Sign in to confirm", "Private video"), `Forbidden403`, `Unavailable`, `RateLimited` (HTTP 429), `Timeout` and `Unknown`. Each kind has a user-facing hint, for example SignInRequired → "Upload a cookies.txt in Settings › Credentials" (MDL's message, adapted).
+R5. **Polite mode** (setting, default off) adds `--sleep-requests 1 --sleep-interval 3 --max-sleep-interval 8` (MDL README values).
+R6. **`YtDlpUpdater`**:
+  - The entrypoint runs `pip install -U "yt-dlp[default]"` in the venv and `yt-dlp --rm-cache-dir`, as MDL does, before the JVM starts.
+  - In-process: a daily check at a random minute, run only when no job is in `Running`. It runs `pip install -U`, re-reads the version, and records `lastCheckAt`, `lastResult` (`UpToDate|Updated(from,to)|Failed(message)`).
+  - `POST /api/ytdlp/update` triggers the same work. It returns 409 `jobs_running` if a job is running, unless `?force=true`; with force it waits for in-flight downloads to finish and holds new ones until the update is done.
+  - If the update fails, the previous binary stays and `ServerInfo.warnings` gets an entry.
+R7. **Cookies** are uploaded (`POST /api/settings/cookies`, max 1 MB, text) and checked against the Netscape cookie format header or a line format with 7 tab-separated fields. The file is stored at `/config/cookies.txt` (0600). Delete removes it.
+
+AC1. Unit tests on `FakeYtDlp`, plus process-level tests that run `backend/testing/fake-yt-dlp` (a small script that switches on argv and returns fixture JSON, prints progress lines, writes a small MP3 fixture, exits with configured codes and stderr). Together they cover argument building, progress parsing, every error kind, timeout, and cancellation (the child process is gone after the coroutine is cancelled).
+AC2. Updater tests with a fake pip command: success, no-op, failure keeps the old version, blocked while running, `force`.
+
+### 7.6 `sources`
+
+Ports MDL's parsers and readers. Each reader returns `ResolvedSource(kind, title, playlistTitle?, tracks: List<TrackMetadata>)`, where `TrackMetadata` = title, artists (`;`-joined), album, albumArtist?, year?, trackNumber?, discNumber?, durationMs?, artworkUrl?, sourceUrl? (a direct YouTube URL when known), plus `externalIds` (spotifyTrackId, recordingMbid, youtubeVideoId).
+
+R1. **`SourceParser.parse(input: String): SourceRef | ParseError`** lives in `:api` `commonMain`, so clients can show live parse feedback; the readers below stay server-side. It follows MDL's rules exactly:
+  - Spotify: `spotify:{track|album|playlist}:{id}`; `open.spotify.com` / `play.spotify.com` with an optional `intl-xx` first segment.
+  - YouTube Music: hosts `music.youtube.com`, `www.music.youtube.com`, `youtube.com`, `www.youtube.com`; path `/playlist` with `list=`, or `/watch` with `v=`.
+  - ListenBrainz: `listenbrainz:USER` (→ createdfor), `listenbrainz:{createdfor|user|playlist}:VALUE`; `listenbrainz.org/playlist/MBID`, `listenbrainz.org/user/USER` (→ createdfor).
+  - Anything else → `ParseError.Unsupported`, which lists the supported forms. CSVs are never parsed from text; they arrive as uploads (`SourceInput.Csv(uploadId)`).
+R2. **Spotify** (`SpotifyClient`): client-credentials token (cached until expiry minus 60 s); `/v1/tracks/{id}`, `/v1/albums/{id}` + paged `/albums/{id}/tracks?limit=50`, paged `/v1/playlists/{id}/tracks?limit=100`. Map like MDL (`artist_names`, `release_year`, `largest_image_url`, skip `is_local` and non-track items). **Fix MDL gaps:** also map `disc_number`, and album artist = album's first artist. Missing credentials → `ApiError("spotify_credentials_missing")`. A Spotify 401/403/404 maps to a typed error with the Spotify message.
+R3. **CSV** (`POST /api/sources/csv`, multipart, max 5 MB): UTF-8 with an optional BOM. The required columns are `Track Name`, `Album Name`, `Artist Name(s)`, as in MDL, and a missing one is a 400 error naming the columns. Optional columns as in MDL: year from `Release Date`/`Year`; track from `Track Number`/`Track #`; artwork from `Album Image URL`/`Artwork URL`/`Image URL`/`Cover URL`. **Fix MDL bug:** `Disc Number` maps to disc, never to track. Rows without a track name or artist are dropped, as in MDL. Uploads expire after 24 h.
+R4. **YouTube Music** (`YouTubeMusicReader`): `yt-dlp --dump-single-json --ignore-errors --no-warnings` with MDL's entry mapping (`metadata_from_youtube_music_entry`, `clean_youtube_music_album_title`, `clean_youtube_music_artist` stripping ` - Topic`, `youtube_music_entry_url`, `youtube_music_thumbnail_url`). Entries whose title starts with `[` are skipped. With no readable entries plus a sign-in or private error, use MDL's cookies hint. These tracks have `sourceUrl` set, so they **skip matching**.
+R5. **ListenBrainz** (`ListenBrainzClient`, base `https://api.listenbrainz.org/1`, User-Agent `Sayonara/<version>`): `/playlist/{mbid}`; paged `/user/{u}/playlists` or `/user/{u}/playlists/createdfor` (count 100). `createdfor` selects the current `weekly-exploration` playlist, as in `select_current_weekly_listenbrainz_playlists`. Track mapping, artist-credit join, cover-art URL, duration and playlist title (`Weekly Playlist YYYY-MM-DD`) all follow MDL. `user` mode resolves all of the user's playlists. The album falls back to the playlist title, as in MDL. `recording_mbid` comes from the track identifier.
+R6. Resolution never downloads audio. Total resolve timeout is 5 minutes. Resolve is cancellable when the client disconnects.
+
+AC1. A parser table test covers every accepted form from MDL's README and code, plus 15 rejected inputs.
+AC2. Each reader is tested against recorded fixtures (`ktor-client-mock` for HTTP, `FakeYtDlp` for YTM), and its output equals the MDL output fixture, apart from the documented fixes (disc number, album artist).
+AC3. CSV tests: BOM, missing columns, the disc-number fix, the 5 MB limit, expiry.
+
+### 7.7 `matching`
+
+R1. **Search.** Applies to tracks without `sourceUrl`: `YtDlp.search(query, settings.matching.searchResults)` (default 10, range 1–25).
+R2. **Duration gate.** If the track has `durationMs`, drop candidates more than 10 000 ms off (MDL). If every candidate is dropped, the track goes to Needs review with reason `duration_mismatch`, and the closest candidate is kept in the list along with its delta.
+R3. **Scoring** ports `score_youtube_candidate` exactly. Constants: title exact +45 (word subset or compact substring), else partial min(25, 8×overlap); artist exact +35, else partial min(20, 8×overlap); album word overlap +8; official phrases (`official audio`, `provided to youtube`, `auto-generated by youtube`, `topic`) +12; duration ≤3 s +35, ≤10 s +22, ≤30 s +8, else −25; each `BAD_MATCH_WORDS` word in title/channel and not in the track title −16; views ≥1 M +5, <1 k −3. Reasons are kept as MDL's reason strings.
+R4. **Ranking** ports `youtube_match_rank` exactly (the 5-tier tuple ordering).
+R5. **Threshold.** If the best-ranked candidate's score is ≥ `settings.matching.minScore` (default 50, range 0–200), auto-select it. Otherwise the track goes to **Needs review**.
+R6. **Needs review** stores the top 5 ranked candidates: videoId, url, title, channel, durationMs, viewCount, thumbnailUrl, score, reasons, durationDeltaMs. Review choices: `Candidate(videoId)` (any stored candidate), `Url(url)` (must parse as a YouTube `watch?v=` URL or `youtu.be/{id}`; youtu.be is accepted **only here**), or `Skip`.
+R7. A manual "re-match" on a Needs-review or failed track re-runs search and scoring with the current settings.
+
+AC1. Golden parity: `test-fixtures/mdl/matching/*.json` holds 30 tracks, each with its recorded search results and MDL's chosen URL and score (generated by running MDL's functions on the same input). The Kotlin scorer must produce the same score, reasons, ranking and selection for all 30.
+AC2. Unit tests for the duration gate, the threshold boundary (score = minScore is accepted), the candidate cap and review-choice validation.
+
+### 7.8 `tagging`
+
+R1. `Mp3Tagger.write(file, TrackMetadata)` uses jaudiotagger to write **ID3v2.3**: TIT2 title, TPE1 artists (`;` → `/`, as in MDL), TPE2 album artist (album artist, else primary artist), TALB album, TYER year, TRCK track (as `n` or `n/total` when total is known), TPOS disc, WOAS source URL, APIC front cover. Remove existing ID3v2 tags first.
+R2. `ArtworkFetcher` uses Ktor with a 15 s timeout and a 10 MB max, detects the MIME type from content type or extension (MDL `guess_image_mime_type`), and downscales anything over 1200 px to 1200 px JPEG at quality 90. A failed fetch is non-fatal: the track is tagged without art and gets a warning.
+R3. Tagging runs in staging, before publish.
+
+AC1. Round-trip test: tag the fixture MP3, read it back with jaudiotagger, and check every frame. Art over 1200 px is downscaled. A failed artwork fetch still produces a tagged file and a warning.
+
+### 7.9 `publish`
+
+R1. **StagingArea.** Per job: `{SAYONARA_STAGING_DIR}/{jobId}/{trackId}/`. yt-dlp writes there and tagging runs there. On startup, staging folders whose job is not `Running` are deleted. Cancelled or failed tracks have their staging folders removed.
+R2. **`interface Destination`**: `suspend fun exists(rel: RelativePath): Boolean`, `suspend fun publish(staged: Path, rel: RelativePath, overwrite: Boolean): PublishedLocation`, `suspend fun delete(rel: RelativePath)`, `suspend fun pruneEmptyParents(rel: RelativePath)`.
+R3. **`MountedPathDestination(root = SAYONARA_LIBRARY_DIR)`**:
+  - Build the parent directories.
+  - If staging and the library are on the same filesystem (`Files.getFileStore` equal), use `ATOMIC_MOVE`.
+  - Otherwise copy to `{target}.sayonara-part`, fsync, verify the size matches, atomically rename to the target, then delete the staged file.
+  - `overwrite=false` with an existing target → `AlreadyExists`.
+  - Resolve every path and assert it stays under the root (no escape through symlinks).
+  - `delete` removes the file, then prunes empty parents up to but not including the root. This mirrors MDL cleanup behaviour.
+R4. **DuplicateIndex** (`published_tracks` table, §9). Keys: `relativePath`; `normKey` = MDL `normalized_text(primaryArtist) | normalized_text(cleanTitle) | normalized_text(album)`; `spotifyTrackId`; `recordingMbid`; `youtubeVideoId`.
+  - At resolve time a track is a duplicate when its planned path exists in the destination **or** any key matches a published record whose file still exists.
+  - If a record's file is gone, mark the record `missing` and don't count it as a duplicate.
+  - The result is `DuplicateStatus(None | ExistsAtPath(path) | PreviouslyPublished(path, jobId, publishedAt))`.
+R5. **Force re-download** (per job) overwrites the existing path and updates the record. If the old record points at a different path (the template changed), the old file is left in place. Overwrite only replaces the file at the new path.
+R6. **Publish timing:** each track is published as soon as it is tagged (per track), not at the end of the job.
+
+AC1. Tests on a temp dir: same-FS atomic move; cross-FS copy-verify-rename (simulated with a `FileStore` seam); `AlreadyExists`; path-escape rejection, including a symlink that points outside the root; delete prunes parents but never the root; umask applied.
+AC2. Duplicate tests: path hit, normKey hit after a template change, ID hits, missing-file record ignored, force overwrite.
+
+### 7.10 `job-engine`
+
+R1. **Job lifecycle.**
+
+```
+Draft ──start──► Queued ──► Running ──► Completed
+  │                           │   ├───► CompletedWithIssues   (≥1 failed or skipped-by-user track)
+  │                           │   ├───► AwaitingReview        (all remaining tracks are NeedsReview)
+  │                           │   └───► Failed                (resolve or fatal error)
+  └─expire(24h)               └─cancel─► Cancelled
+AwaitingReview ──review resolved──► Running ──► …
+AwaitingReview ──"Finish job" (skip all remaining)──► Completed/CompletedWithIssues
+```
+
+R2. **Track lifecycle.**
+
+```
+Pending → Matching → (NeedsReview ⇄ Matching) → Downloading → Tagging → Publishing → Published
+any non-terminal → Failed(errorCode, message, hint) | Cancelled
+Pending → Skipped(Duplicate | Deselected | User)
+```
+Tracks with `sourceUrl` go from Pending straight to Downloading.
+
+R3. **Create.** `POST /api/jobs/resolve {source, templateOverride?}` resolves synchronously (it streams `ResolveProgress` events over SSE for long playlists) and returns a `Draft` job with tracks, planned paths and duplicate status. `POST /api/jobs` with `autoStart=true` resolves and starts in one call, with all non-duplicate tracks selected.
+R4. **Start.** `POST /api/jobs/{id}/start {selectedTrackIds, template, quality, forceRedownload}` freezes the template string and quality on the job, recomputes planned paths, marks deselected tracks `Skipped(Deselected)` and marks duplicates `Skipped(Duplicate)` (unless force is set). The job moves to `Queued`.
+R5. **Scheduling.** Jobs run FIFO. Within the running job, up to `settings.downloads.concurrency` tracks (default 2, range 1–4) run at once. Jobs don't overlap: job N+1 starts after job N reaches a terminal state or `AwaitingReview`. Track order is the source order, and parallel tracks start in index order.
+R6. **Retry.** A track that fails with `RateLimited`/`Timeout`/`Unknown` is retried automatically twice with backoff (30 s, 120 s). `SignInRequired`/`Forbidden403`/`Unavailable` are not retried automatically. Manual `retry` on a failed track re-queues it, and the job goes back to Running if needed. `retry-failed` on a job does the same for all its failed tracks.
+R7. **Cancel.** Cancelling a job kills running yt-dlp processes, cleans staging, and marks non-terminal tracks `Cancelled`. Already-published files stay.
+R8. **Restart recovery.** On server start, `Running`/`Queued` jobs resume. Tracks that were in Downloading/Tagging/Publishing go back to `Pending`, and their staging is cleared. NeedsReview is kept.
+R9. **Events.** Every state change emits a `ServerEvent` to an in-process `JobEventBus` (a `SharedFlow` with a replay buffer of the last 500 events) and persists it to the `events` table (pruned after 7 days). SSE clients resume with `Last-Event-ID` / `?since=seq`; if the seq is older than the buffer, the events come from the table. Download progress events are throttled to at most 4 per second per track.
+R10. **Housekeeping.** Drafts expire after 24 h. Job records are kept until deleted (`DELETE /api/jobs/{id}` removes the record and its tracks but never library files). A job can't be deleted while running (409).
+
+AC1. A state-machine test enumerates every allowed transition and rejects every disallowed one.
+AC2. Integration tests (fake yt-dlp, temp library) cover:
+  - a 5-track album job ending `Completed` with 5 files;
+  - mixed duplicate, deselected, failed and review tracks ending `AwaitingReview`, then `Completed` after review;
+  - concurrency of at most N;
+  - cancel mid-download, which leaves no staging and no partial library file;
+  - a server restart mid-job that resumes and completes;
+  - SSE resume from `since`, which delivers no gaps and no duplicates.
+
+### 7.11 `plex-sync`
+
+Runs once per job when it reaches `Completed`/`CompletedWithIssues`, and only if Plex is configured (`plex.url`, `plex.token`, `settings.plex.sectionId`) and `settings.plex.enabled`. Job field `plexStatus: NotConfigured | Pending | Running | Done | Failed(message)`. A Plex failure never changes the job's own outcome.
+
+R1. **Path map.** `settings.plex.pathMaps: List<"LOCAL=PLEX">`, MDL `plex_path_for_local_path` semantics. LOCAL is the server's container path (for example `/music=/data/Music`).
+R2. **Targeted refresh.** Collect the distinct album folders of the tracks published in this job, mapped to Plex paths. Call `GET /library/sections/{id}/refresh?path={dir}` for each. With no path map, refresh the whole section (MDL fallback).
+R3. **Index wait.** Poll `/library/sections/{id}/all?type=10` and build the normalized file map (MDL `plex_normalized_path`). Wait `settings.plex.scanWaitSeconds` (default 60), then poll every `matchWaitSeconds` (default 60) until every published file has a rating key or `matchTimeoutSeconds` (default 900) runs out. Fall back to `/search?query={title}&type=10` per track, as in MDL `plex_find_track_rating_key`.
+R4. **Title lock.** Unless `settings.plex.lockTitles` is false, for each matched track: `PUT /library/sections/{id}/all?type=10&id={ratingKey}&title.value={title}&title.locked=1` (MDL).
+R5. **Playlist.** When the job came from a playlist source (Spotify playlist, YTM playlist, ListenBrainz) and `settings.plex.createPlaylists`:
+  - The title is the job's `playlistTitle` (ListenBrainz weekly → `Weekly Playlist YYYY-MM-DD`).
+  - If an audio playlist with that title exists and `replacePlaylists` is true, delete it and re-create it; if false, leave it alone (MDL).
+  - Create it with `POST /playlists?type=audio&title=…&smart=0&uri=server://{machineId}/com.plexapp.plugins.library/library/metadata/{keys}`.
+  - Include duplicates skipped in this job too, by looking up their existing library paths (MDL includes tracks already on disk).
+  - Tracks Plex couldn't match are listed in `plexReport.unmatched` and the playlist is created from the rest.
+R6. **Connection test** (`POST /api/settings/plex/test`). Checks: server reachable, token valid (`/identity`, `/library/sections`), the section exists and is a music section, and path-map verification on up to 10 published tracks. Reports per-check pass/fail with MDL's diagnostic detail (expected Plex path, whether it's indexed, sibling files indexed in the same album folder).
+R7. **Re-run.** `POST /api/jobs/{id}/plex-sync` re-runs the sync manually.
+
+AC1. Tests against `FakePlexServer` (a Ktor test server that serves recorded XML fixtures and simulates delayed indexing) cover: targeted refresh calls; index-wait timeout; search fallback; title lock calls; playlist replace and no-replace; unmatched report; path-map correctness; failed sync doesn't change the job outcome.
+
+### 7.12 `client-data`
+
+R1. `HttpClientFactory` (expect/actual engine, as in Phoebe's `createPlatformHttpClient`): JSON, a 30 s request timeout (resolve: 6 min), bearer auth from `SecureCredentialStore`. 401 sends the app to Connect.
+R2. `SayonaraApi` has typed methods for every endpoint in §8, and `ServerEventStream` handles SSE: reconnect with exponential backoff (1 s → 30 s), resume from the last `seq`, a connection state flow (`Connected | Reconnecting | Offline`), and a fallback to polling `GET /api/jobs?updatedSince=` every 5 s when SSE fails 3 times in a row.
+R3. Repositories (`JobsRepository`, `LibraryRepository`, `SettingsRepository`, `ServerRepository`) expose `StateFlow`s and apply events to in-memory state. No persistent cache.
+R4. `SecureCredentialStore` (copy Phoebe's): Android EncryptedSharedPreferences / Keystore; iOS Keychain with access group `$(TeamID).com.sayonara.app.shared`, so the Share Extension can read it; desktop OS keychain via Phoebe's implementation; web `localStorage`, with a visible note in Connect that the browser stores the token. `PlatformStorage` holds the server URL and prefs.
+R5. `SharedLinkInbox` (core:platform) is a `Flow<String>` of incoming shared text:
+  - Android: from the share activity intent.
+  - iOS: read from the App Group container (`pending-shares.json`) on launch and foreground.
+  - Desktop/web: never emits.
+  `ClipboardReader` reads text on demand when New Job is focused. On iOS it reads only through the user-tapped paste button or a `UIPasteControl`-style affordance, so iOS doesn't show the paste-permission prompt unprompted.
+
+AC1. `ktor-client-mock` tests for every API method (path, method, body, error mapping), SSE parsing, reconnect and resume, and the polling fallback; a repository test where applying an event sequence gives the expected state.
+
+### 7.13 `client-ui`
+
+Follow `docs/compose-architecture.md` (copied from Phoebe): serializable `SayonaraRoute` keys, `SayonaraNavigator` owns the back stack, root coordinator, UI composables take immutable state plus action objects, ViewModels per route (Metro `@Inject`).
+
+R1. **Shell.** Desktop and web (width ≥ 840 dp): sidebar with New Job, Jobs (badge: running count + needs-review count), Downloaded, Settings. Mobile: bottom bar with the same four. A connection banner shows when SSE is `Reconnecting`/`Offline`.
+R2. **Connect** (first run, or after a 401). Fields: server URL (default `http://` scheme added if missing) and API token (paste; a QR scan is deferred). "Test connection" calls `/api/health` and then an authed `/api/server/info`, and shows version, yt-dlp version and warnings. Web: when served by the server, the URL defaults to the page origin and only the token is asked for.
+R3. **New Job.**
+  - A source text field with live parse feedback. The parser runs client-side through a shared copy of `SourceParser` in `:api`, so the parse rules must live in `:api`, not `:backend:sources`, with the readers staying server-side.
+  - An "Upload CSV" button (file picker).
+  - A clipboard suggestion chip: "Use link from clipboard: open.spotify.com/album/…".
+  - A "Download immediately" toggle (remembered).
+  - Resolve shows a progress indicator with track count as it streams, then the **Preview**:
+    - header: source title, kind and track count;
+    - layout picker: default, presets, custom (validated live with `:core:layout`);
+    - quality picker (V0/320/192, default from settings);
+    - "Force re-download" toggle;
+    - track list: checkbox, number, title, artists, album, duration, planned relative path (monospace, truncated in the middle), duplicate badge with a tooltip showing the existing path;
+    - select all/none/new only;
+    - a primary **Download N tracks** button.
+  - An empty or invalid source shows inline errors with the hint from `ApiError`.
+R4. **Jobs list.** Rows show source title, kind icon, created time, state chip, progress (published/total) and a needs-review count. Filters: All, Active, Needs review, Finished. Swipe or context menu: Cancel, Retry failed, Delete record.
+R5. **Job detail.**
+  - Header: state, counts per track state, template used, quality, Plex status, and the Plex report (unmatched list), with a "Re-run Plex sync" action.
+  - Track rows with live state: the Downloading state shows a progress bar and bytes; Failed shows the error and hint with Retry and Re-match; Published shows the relative path; Skipped shows the reason and existing path.
+  - A Needs-review section pinned at the top. Each track shows its candidates (thumbnail, title, channel, duration with Δ, score, reason chips) with Use, plus "Paste URL" and Skip actions. A "Finish job" action is available when only review tracks remain.
+R6. **Downloaded.** A paged list (newest first) of published tracks: title, artist, album, relative path, published date, source job link. Search over title, artist and album. Row actions: Re-download (creates a single-track job with `forceRedownload=true` and the original template) and Delete from library (confirmation dialog naming the path; uses `DELETE /api/library/tracks/{id}`).
+R7. **Settings** categories, mirroring Phoebe's category shell:
+  - **Server:** URL, token replace, disconnect, server info (version, library and staging paths, same-filesystem flag, effective uid/gid/umask read-only with a note that `PUID`/`PGID`/`UMASK` in docker-compose change them).
+  - **Layout:** default template with presets, live preview table, validation.
+  - **Downloads:** quality default, concurrency, polite mode.
+  - **Matching:** search results, min score.
+  - **Credentials:** Spotify client ID and secret, Plex URL and token, YouTube cookies (upload/paste/clear). Each shows set/not set and its source (Env/App); env-controlled fields are read-only with an explanation.
+  - **Plex:** enabled, section ID, path maps editor, lock titles, create playlists, replace playlists, scan/match waits, and a Test connection results panel.
+  - **yt-dlp:** version, last check, result, Update now, warnings.
+  - **Appearance:** light/dark/system.
+  - **About:** app version, server version, links.
+R8. **Design.** Copy Phoebe's `ui:core` theme tokens, typography and the adaptive shell components. Drop the tint picker, design-system switcher, visualizer and media-specific components. One accent color (Phoebe's default tint). Light and dark mode.
+R9. **Accessibility.** Every interactive element has a content description. State chips are labelled with text, never color alone. Desktop/web keyboard: Ctrl/Cmd+V on New Job pastes and parses; Enter runs Resolve.
+
+AC1. ViewModel unit tests for New Job (parse → resolve → select → start), Job detail (event application, review actions), Settings (optimistic updates and 409 handling).
+AC2. Roborazzi desktop + Android host screenshots, light and dark, for: Connect, New Job empty, New Job preview (12 tracks with duplicates), Jobs list, Job detail running, Job detail with Needs review, Downloaded, every Settings category. Screenshots use `:ui:preview` fixtures.
+AC3. Compose UI tests: Resolve → untick → Download sends the correct `selectedTrackIds`; a review "Use" sends the right candidate; delete-from-library requires confirmation.
+
+### 7.14 `platform-shells`
+
+R1. **Android** (`:androidApp`, minSdk 26, as in Phoebe): `MainActivity` hosts `SayonaraApp`. An `<activity-alias>` "Send to Sayonara" with an `ACTION_SEND` `text/plain` intent filter. It extracts the first `http(s)` URL from `EXTRA_TEXT` and opens New Job prefilled. If "Download immediately" is on, it auto-starts; otherwise it auto-runs Resolve.
+R2. **iOS** (`iosApp` Xcode project): an app target embedding `ComposeApp.framework` (Phoebe's pattern), plus a **ShareExtension** target (SwiftUI) that accepts URLs and plain text. App Group `group.com.sayonara.app`; shared keychain access group.
+  - The extension shows the parsed source and two buttons. **Download now** calls `POST /api/jobs` with `autoStart=true`, using the URL and token from the shared keychain/App Group, and shows the result. **Open in Sayonara** appends to `pending-shares.json` in the App Group; the app consumes it on its next launch or foreground.
+  - If the app hasn't been connected yet, the extension says so and offers only "Open in Sayonara".
+  - The extension has no Kotlin dependency (keeps its memory use low); its small Swift API client must match `:api`, and a contract test checks it (§12).
+R3. **Desktop** (`:composeApp` desktop): window title "Sayonara", min size 900×600, native distribution configs for DMG/MSI/DEB copied from Phoebe without signing. App data goes in the OS-standard app dir.
+R4. **Web** (`:composeApp` wasmJs): built with `wasmJsBrowserDistribution`, served by the server. Browser URL routes: `/`, `/new`, `/jobs`, `/jobs/{id}`, `/downloaded`, `/settings/{category}` (Phoebe's web-routes pattern). Same-origin API: the base URL is `window.location.origin`.
+
+AC1. Android: a Robolectric test that the share intent routes to New Job with the URL. *(manual)*: share from the Spotify app on a device.
+AC2. iOS: an XCTest for the extension's URL extraction and pending-shares writing; `xcodebuild -scheme iosApp -destination 'platform=iOS Simulator,name=iPhone 16' build` succeeds in CI. *(manual)*: share from Safari to the extension, choose Download now, and the job appears.
+AC3. Web: Playwright screenshots and an e2e test against a server built with the bundled Wasm app and fake yt-dlp (§14).
+
+### 7.15 `delivery`
+
+R1. **`backend/Dockerfile`** (multi-stage):
+  - Build stage: `eclipse-temurin:22-jdk`; `cp settings.backend.gradle.kts settings.gradle.kts`; `./gradlew --no-daemon :backend:app:installDist`.
+  - Runtime stage: `eclipse-temurin:22-jre` plus apt `python3 python3-venv ffmpeg ca-certificates curl tzdata unzip gosu`, Deno (as in MDL), and a venv at `/opt/yt-dlp` with `yt-dlp[default]`.
+  - Copy the server dist to `/app` and `composeApp/build/dist/wasmJs/productionExecutable` (from the build context; optional) to `/app/web`.
+  - `VOLUME ["/music", "/staging", "/config"]`; `EXPOSE 8080`; `HEALTHCHECK` on `/api/health`.
+R2. **`entrypoint.sh`**:
+  - create a user and group for `PUID`/`PGID` (default 568:568, TrueNAS `apps`);
+  - `chown` `/config`, `/staging` and `/opt/yt-dlp`; never recursively chown `/music`;
+  - apply `UMASK` (default 002);
+  - update yt-dlp (non-fatal) and `yt-dlp --rm-cache-dir`;
+  - `exec gosu PUID:PGID /app/bin/sayonara-server`.
+R3. **`docker-compose.example.yml`**: the env vars in §10 and volumes `/mnt/POOL/storage-share/Music:/music`, `/mnt/POOL/storage-share/.sayonara-staging:/staging` (same dataset as the library, so moves are atomic), `/mnt/POOL/apps/sayonara/config:/config`.
+R4. **`docs/nas-setup.md`**: a TrueNAS SCALE walkthrough adapted from MDL's README (pool paths, permissions/PUID, first-start token, Tailscale note, Plex path map example `/music=/data/Music`).
+R5. **`.github/workflows/pr-checks.yml`**:
+  - `desktopTest` on ubuntu/macos/windows;
+  - `:backend:app:test`;
+  - `:composeApp:wasmJsBrowserTest`;
+  - `testAndroidHostTest`;
+  - `verifyRoborazziDesktop` and `verifyRoborazziAndroidHostTest`;
+  - an iOS simulator build and `iosSimulatorArm64Test` on macOS;
+  - a Docker build with the Wasm bundle, then a container smoke run: start it, curl health, then run the Playwright e2e against the container with `SAYONARA_YTDLP_PATH` pointing at the bundled fake;
+  - upload Roborazzi/Playwright reports when they fail.
+R6. **`.github/workflows/release.yml`**: on push to `main` (or manual with a version input), compute the version as Phoebe does (`sayonara.versionName`/`versionCode` in `gradle.properties`), build the Wasm bundle, then build and push `ghcr.io/j-roskopf/sayonara:{version}` and `:latest` for `linux/amd64` and `linux/arm64`, and create a GitHub release with notes. No native installers.
+
+AC1. CI passes on a PR that only touches docs (the whole matrix runs). Docker smoke step passes.
+AC2. *(manual)* `docker compose up` on TrueNAS: the token is shown in the logs, files land with PUID:PGID ownership and the umask applied.
+
+---
+
+## 8. HTTP API contract
+
+Base path `/api`. JSON bodies use `kotlinx.serialization` defaults with `explicitNulls = false` and `ignoreUnknownKeys = true` on both sides. Times are ISO-8601 UTC strings. IDs are UUIDv7 strings.
+
+### 8.1 Endpoints
+
+| Method | Path | Body → Response | Notes |
+|---|---|---|---|
+| GET | `/health` | → `Health(status, version)` | no auth |
+| GET | `/server/info` | → `ServerInfo(version, ytDlp: YtDlpStatus, libraryDir, stagingDir, sameFilesystem, uid, gid, umask, warnings[])` | |
+| POST | `/sources/csv` | multipart `file` → `CsvUpload(uploadId, filename, rowCount, expiresAt)` | 5 MB max |
+| POST | `/jobs/resolve` | `ResolveRequest(source: SourceInput, template?)` → `JobDto` (state Draft, with tracks) | long-running; emits `ResolveProgress` |
+| POST | `/jobs` | `CreateJobRequest(source, autoStart=true, template?, quality?, forceRedownload=false)` → `JobDto` | one-shot (share/immediate) |
+| POST | `/jobs/{id}/start` | `StartJobRequest(selectedTrackIds, template, quality, forceRedownload)` → `JobDto` | Draft only |
+| GET | `/jobs` | `?state=&cursor=&limit=50&updatedSince=` → `Page<JobSummaryDto>` | |
+| GET | `/jobs/{id}` | → `JobDto` (with tracks and candidates) | |
+| POST | `/jobs/{id}/cancel` | → `JobDto` | |
+| POST | `/jobs/{id}/retry-failed` | → `JobDto` | |
+| POST | `/jobs/{id}/finish` | → `JobDto` | skips the remaining NeedsReview tracks |
+| POST | `/jobs/{id}/plex-sync` | → `JobDto` | |
+| DELETE | `/jobs/{id}` | → 204 | not while running |
+| POST | `/jobs/{id}/tracks/{trackId}/review` | `ReviewChoice` (`Candidate(videoId)` \| `Url(url)` \| `Skip`) → `JobTrackDto` | |
+| POST | `/jobs/{id}/tracks/{trackId}/retry` | → `JobTrackDto` | |
+| POST | `/jobs/{id}/tracks/{trackId}/rematch` | → `JobTrackDto` | |
+| GET | `/events` | SSE, `?since=seq` / `Last-Event-ID`, `?access_token=` | §8.3 |
+| GET | `/library/tracks` | `?query=&cursor=&limit=50` → `Page<PublishedTrackDto>` | |
+| POST | `/library/tracks/{id}/redownload` | → `JobDto` | single-track job |
+| DELETE | `/library/tracks/{id}` | → 204 | deletes the file and prunes empty folders |
+| GET | `/settings` | → `ServerSettingsDto` + `ETag` | |
+| PUT | `/settings` | `ServerSettingsDto` + `If-Match` → `ServerSettingsDto` | 409 on version mismatch |
+| GET | `/settings/secrets` | → `List<SecretStatus>` | |
+| PUT | `/settings/secrets/{key}` | `SecretValue(value)` → `SecretStatus` | write-only |
+| DELETE | `/settings/secrets/{key}` | → `SecretStatus` | |
+| POST | `/settings/cookies` | text body or multipart → `SecretStatus` | |
+| POST | `/settings/spotify/test` | → `CheckReport` | gets a token, reads one public album |
+| POST | `/settings/plex/test` | → `CheckReport` | §7.11 R6 |
+| POST | `/layout/preview` | `LayoutPreviewRequest(template, jobId?)` → `LayoutPreview(rows[], errors[])` | uses a job's real tracks when `jobId` is given |
+| GET | `/layout/presets` | → `List<LayoutPreset>` | |
+| GET | `/ytdlp` | → `YtDlpStatus(version, lastCheckAt, lastResult, updating)` | |
+| POST | `/ytdlp/update` | `?force=` → `YtDlpStatus` | 409 `jobs_running` |
+
+### 8.2 Core models (in `:api`)
+
+```kotlin
+@Serializable sealed interface SourceInput {
+    @Serializable @SerialName("text") data class Text(val value: String) : SourceInput
+    @Serializable @SerialName("csv") data class Csv(val uploadId: String) : SourceInput
+}
+
+@Serializable enum class SourceKind { SpotifyTrack, SpotifyAlbum, SpotifyPlaylist, SpotifyCsv,
+    YouTubeMusicVideo, YouTubeMusicPlaylist, ListenBrainzPlaylist, ListenBrainzWeekly, ListenBrainzUserPlaylists }
+
+@Serializable enum class AudioQuality { V0, Cbr320, Cbr192 }
+
+@Serializable enum class JobState { Draft, Queued, Running, AwaitingReview, Completed, CompletedWithIssues, Failed, Cancelled }
+
+@Serializable sealed interface TrackState {
+    @Serializable @SerialName("pending") data object Pending : TrackState
+    @Serializable @SerialName("matching") data object Matching : TrackState
+    @Serializable @SerialName("needsReview") data class NeedsReview(val reason: ReviewReason) : TrackState
+    @Serializable @SerialName("downloading") data class Downloading(val bytes: Long, val totalBytes: Long?) : TrackState
+    @Serializable @SerialName("tagging") data object Tagging : TrackState
+    @Serializable @SerialName("publishing") data object Publishing : TrackState
+    @Serializable @SerialName("published") data class Published(val relativePath: String) : TrackState
+    @Serializable @SerialName("skipped") data class Skipped(val reason: SkipReason, val existingPath: String?) : TrackState
+    @Serializable @SerialName("failed") data class Failed(val code: String, val message: String, val hint: String?) : TrackState
+    @Serializable @SerialName("cancelled") data object Cancelled : TrackState
+}
+
+@Serializable data class JobDto(
+    val id: String, val state: JobState, val source: SourceSummary, // kind, title, playlistTitle, input text
+    val template: String, val quality: AudioQuality, val forceRedownload: Boolean,
+    val counts: TrackCounts, val plex: PlexJobStatus, val createdAt: String, val updatedAt: String,
+    val tracks: List<JobTrackDto>,
+)
+
+@Serializable data class JobTrackDto(
+    val id: String, val index: Int, val selected: Boolean, val metadata: TrackMetadataDto,
+    val plannedPath: String, val duplicate: DuplicateStatus, val state: TrackState,
+    val match: MatchDto?, // chosen url, score, reasons
+    val candidates: List<CandidateDto>, // non-empty only for NeedsReview / after rematch
+    val warnings: List<String>,
+)
+
+@Serializable data class ServerSettingsDto(
+    val version: Int,
+    val layout: LayoutSettings,       // defaultTemplate, customPresets: List<LayoutPreset>
+    val downloads: DownloadSettings,  // defaultQuality=V0, concurrency=2, politeMode=false
+    val matching: MatchingSettings,   // searchResults=10, minScore=50
+    val plex: PlexSettings,           // enabled=false, sectionId, pathMaps, lockTitles=true, createPlaylists=true,
+                                      // replacePlaylists=true, scanWaitSeconds=60, matchWaitSeconds=60, matchTimeoutSeconds=900
+    val ytDlp: YtDlpSettings,         // autoUpdate=true
+)
+```
+
+The full set (`TrackMetadataDto`, `CandidateDto`, `DuplicateStatus`, `SkipReason`, `ReviewReason`, `PlexJobStatus`, `CheckReport`, `Page<T>`, `PublishedTrackDto`, `LayoutPreset`, `SecretStatus`, `YtDlpStatus`) follows the fields described in §7. The implementing agent writes them in `:api` first and pins them with the golden-JSON test.
+
+### 8.3 Server-sent events
+
+`event:` is the class discriminator; `id:` is `seq`; `data:` is JSON.
+
+| Event | Payload |
+|---|---|
+| `jobCreated` | `JobSummaryDto` |
+| `jobUpdated` | `JobSummaryDto` (state, counts, plex) |
+| `trackUpdated` | `jobId`, `JobTrackDto` (without candidates unless NeedsReview) |
+| `trackProgress` | `jobId`, `trackId`, `bytes`, `totalBytes` (throttled to 4/s) |
+| `resolveProgress` | `requestId`, `resolvedCount`, `message` |
+| `ytDlpStatus` | `YtDlpStatus` |
+| `settingsChanged` | `version` |
+| `heartbeat` | every 15 s, no `id` |
+
+### 8.4 Error codes
+
+`unauthorized`, `not_found`, `validation_failed` (with `details` per field), `unsupported_source`, `spotify_credentials_missing`, `spotify_error`, `listenbrainz_error`, `ytdlp_error` (+ `kind`), `csv_invalid`, `upload_expired`, `template_invalid`, `invalid_state` (wrong job or track state), `jobs_running`, `secret_env_locked`, `settings_conflict`, `path_outside_library`, `internal`.
+
+---
+
+## 9. Server data model (SQLDelight, `backend/core/src/main/sqldelight`)
+
+```sql
+CREATE TABLE jobs (
+  id TEXT PRIMARY KEY, state TEXT NOT NULL, source_kind TEXT NOT NULL, source_input TEXT NOT NULL,
+  source_title TEXT, playlist_title TEXT, template TEXT NOT NULL, quality TEXT NOT NULL,
+  force_redownload INTEGER NOT NULL DEFAULT 0, plex_status TEXT NOT NULL, plex_report TEXT,
+  error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT
+);
+CREATE INDEX jobs_state ON jobs(state);
+CREATE INDEX jobs_updated ON jobs(updated_at);
+
+CREATE TABLE job_tracks (
+  id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL, selected INTEGER NOT NULL, metadata TEXT NOT NULL,        -- JSON TrackMetadataDto
+  planned_path TEXT NOT NULL, duplicate TEXT NOT NULL, state TEXT NOT NULL,       -- JSON TrackState
+  match TEXT, candidates TEXT, warnings TEXT, attempts INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL
+);
+CREATE INDEX job_tracks_job ON job_tracks(job_id, idx);
+
+CREATE TABLE published_tracks (
+  id TEXT PRIMARY KEY, relative_path TEXT NOT NULL UNIQUE, norm_key TEXT NOT NULL,
+  spotify_track_id TEXT, recording_mbid TEXT, youtube_video_id TEXT,
+  title TEXT NOT NULL, artists TEXT NOT NULL, album TEXT, job_id TEXT, template TEXT NOT NULL,
+  quality TEXT NOT NULL, size_bytes INTEGER NOT NULL, published_at TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX published_norm ON published_tracks(norm_key);
+CREATE INDEX published_spotify ON published_tracks(spotify_track_id);
+CREATE INDEX published_mbid ON published_tracks(recording_mbid);
+CREATE INDEX published_yt ON published_tracks(youtube_video_id);
+
+CREATE TABLE uploads (id TEXT PRIMARY KEY, filename TEXT NOT NULL, path TEXT NOT NULL, row_count INTEGER NOT NULL, expires_at TEXT NOT NULL);
+CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, json TEXT NOT NULL);
+CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, json TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE ytdlp_state (id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT, last_check_at TEXT, last_result TEXT);
+```
+
+Downloaded-history search uses `LIKE` on title, artists and album, which is fine at personal-library scale. FTS is deferred.
+
+---
+
+## 10. Server configuration
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `SAYONARA_PORT` | `8080` | HTTP port |
+| `SAYONARA_LIBRARY_DIR` | `/music` | Library root (`MountedPathDestination`) |
+| `SAYONARA_STAGING_DIR` | `/staging` | Staging root; same filesystem as the library recommended |
+| `SAYONARA_CONFIG_DIR` | `/config` | DB, token, secrets, cookies |
+| `SAYONARA_WEB_DIR` | `/app/web` | Wasm bundle |
+| `SAYONARA_API_TOKEN` | — | Fixed token (otherwise generated) |
+| `SAYONARA_YTDLP_PATH` | `/opt/yt-dlp/bin/yt-dlp` | Binary (tests point this at the fake) |
+| `SAYONARA_PIP_PATH` | `/opt/yt-dlp/bin/pip` | Used by the updater |
+| `SAYONARA_YTDLP_AUTO_UPDATE` | `true` | Daily check on/off (start-up update happens in the entrypoint) |
+| `SAYONARA_COOKIES_FILE` | — | Env-controlled cookies path (locks the cookies secret) |
+| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | — | Env-controlled Spotify secrets |
+| `PLEX_URL` / `PLEX_TOKEN` | — | Env-controlled Plex secrets |
+| `PLEX_SECTION_ID` / `PLEX_PATH_MAP` | — | Seed `settings.plex` on first start only (comma-separated maps) |
+| `PUID` / `PGID` / `UMASK` | `568` / `568` / `002` | File ownership and mode (TrueNAS `apps` default; set to whatever owns the music share) |
+| `TZ` | `UTC` | Log timestamps |
+| `SAYONARA_SPOTIFY_API_BASE` / `SAYONARA_LISTENBRAINZ_API_BASE` | real endpoints | **Test-only** overrides used by the e2e suite to point at fixture servers. Ignored unless `SAYONARA_TEST_MODE=true`. |
+
+Precedence: env (secrets only) > app-set value > default. Non-secret settings are seeded from env on first start, then owned by the app.
+
+---
+
+## 11. Code style
+
+Follow Phoebe: Kotlin official style (`kotlin.code.style=official`), the Compose rules in `docs/compose-architecture.md` and `.agents/skills/*`, expect/actual only in `core:platform` and engine factories, `@Immutable` UI state, action objects instead of long lambda lists, no `AppState` or repositories passed into plain UI composables.
+
+```kotlin
+// feature/jobs — route-level state holder + plain UI, mirroring Phoebe's SettingsViewModel/SettingsFeature split
+@Immutable
+data class JobDetailUiState(
+    val job: JobDto? = null,
+    val connection: ConnectionState = ConnectionState.Connected,
+    val pendingActions: Set<String> = emptySet(), // trackIds with an in-flight request
+    val error: UserMessage? = null,
+)
+
+@Immutable
+class JobDetailActions(
+    val onReviewChoice: (trackId: String, ReviewChoice) -> Unit,
+    val onRetryTrack: (trackId: String) -> Unit,
+    val onCancelJob: () -> Unit,
+    val onFinishJob: () -> Unit,
+    val onBack: () -> Unit,
+)
+
+@Inject
+class JobDetailViewModel(
+    @Assisted private val jobId: String,
+    private val jobs: JobsRepository,
+) : ViewModel() {
+    val state: StateFlow<JobDetailUiState> = jobs.observeJob(jobId)
+        .map { job -> JobDetailUiState(job = job) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobDetailUiState())
+
+    fun onReviewChoice(trackId: String, choice: ReviewChoice) {
+        viewModelScope.launch { jobs.review(jobId, trackId, choice) }
+    }
+}
+```
+
+```kotlin
+// backend — features are installed like Phoebe's PhoebeBackendFeature
+interface SayonaraBackendFeature {
+    fun install(application: Application, environment: SayonaraBackendEnvironment)
+}
+```
+
+Naming: `*Repository` (client data), `*Client` (outbound HTTP), `*Reader` (source → tracks), `*Dto` (wire types in `:api` only), `*UiState`/`*Actions` (UI contracts). Tests are named `` `does X when Y` ``.
+
+---
+
+## 12. Testing strategy
+
+### 12.1 Levels
+
+| Level | Where | Tooling | Covers |
+|---|---|---|---|
+| Pure unit | `commonTest` of `:api`, `:core:layout`, `:domain`, `:data:*`, `feature:*` | kotlin-test, coroutines-test, ktor-client-mock | contract, layout, repositories, ViewModels; runs on desktop + wasmJs + Android host + iOS sim |
+| Server unit | `backend/*/src/test` | kotlin-test, FakeYtDlp, ktor-client-mock | sources, matching, tagging, publish, state machines |
+| Server integration | `backend/app/src/test` | ktor-server-test-host, fake-yt-dlp executable, temp dirs, FakePlexServer | full job flows over HTTP + SSE |
+| Screenshot | `composeApp` | Roborazzi desktop + Android host | §7.13 AC2 |
+| UI interaction | `composeApp` desktop | Compose UI test | §7.13 AC3 |
+| Web | `web-tests/` | Playwright | screenshots + e2e against a real server process with fake yt-dlp |
+| iOS | `iosApp` | XCTest + `iosSimulatorArm64Test` | Share Extension logic, shared module tests |
+| Opt-in live | `backend/app/src/liveTest` | real yt-dlp, network | `-Psayonara.liveTests=true`: resolves one public YouTube Music album and downloads one track. Never runs in PR CI. |
+
+### 12.2 Coverage expectations
+
+- `:core:layout`, `:backend:matching`, `:backend:sources`, `:backend:publish`, `:backend:jobs`: ≥ 90% line coverage (Kover; add `org.jetbrains.kotlinx.kover` to the catalog). These hold the logic that can corrupt a library.
+- Other modules: every public function in repositories and ViewModels has at least one test. No numeric gate.
+
+### 12.3 MDL parity fixtures
+
+Generate them once with `scripts/generate-mdl-fixtures.py`. The script imports `downloader.py` at the pinned commit, feeds it recorded inputs (Spotify JSON, ListenBrainz JSON, yt-dlp search JSON) and writes the expected outputs (paths, chosen URLs, scores, reasons) to `test-fixtures/mdl/`. Commit both the script and the fixtures. Kotlin tests read the fixtures, and **no test runs Python**. A fix that intentionally diverges from MDL (disc number, album artist) is listed in `test-fixtures/mdl/DIVERGENCES.md`, and the test asserts the divergence explicitly.
+
+### 12.4 The fake yt-dlp
+
+`backend/testing/fake-yt-dlp` is a POSIX shell script (plus a `.cmd` for Windows CI, or skip process tests on Windows) driven by `FAKE_YTDLP_SCENARIO_DIR`. It matches argv patterns to a scenario file and, as configured: prints JSON from fixtures, prints `download:SAYONARA|…` progress lines with small sleeps, copies `fixtures/silence.mp3` to the `-o` path with the extension resolved, or exits with a scripted code and stderr (403, sign-in, 429, timeout by sleeping). The Docker smoke test and Playwright e2e use the same fake through `SAYONARA_YTDLP_PATH`.
+
+---
+
+## 13. Boundaries
+
+**Always**
+- Run the module's tests before committing; run `./gradlew desktopTest :backend:app:test` before opening a PR.
+- Keep wire types in `:api` and update the golden-JSON test when they change.
+- Launch external processes with argv lists. Validate every path stays under the library root.
+- Keep secrets, tokens and cookies out of logs, responses, fixtures and screenshots.
+- Use MDL as the oracle for ported behaviour and record intended divergences in `DIVERGENCES.md`.
+- Update this spec first when a decision changes, then the code.
+
+**Ask first**
+- Adding a dependency not in Phoebe's catalog or §4.
+- Changing the database schema after the first release, or the SSE or REST contract once a client ships.
+- Changing CI workflow triggers or release publishing.
+- Any behaviour that deletes or overwrites library files beyond §7.9 and §7.13 R6.
+- Bumping Kotlin, Compose, AGP, Ktor or Metro versions.
+
+**Never**
+- Commit secrets, cookies, API tokens or real Plex/Spotify credentials (`.gitignore`: `/config`, `*.cookies.txt`, `cookies.txt`, `.env`, `local.properties`).
+- Run yt-dlp through a shell or interpolate user strings into a command line.
+- Write outside `SAYONARA_LIBRARY_DIR` / `SAYONARA_STAGING_DIR` / `SAYONARA_CONFIG_DIR`.
+- Recursively chown or chmod the library.
+- Hit real YouTube, Spotify, ListenBrainz or Plex in PR CI.
+- Remove or weaken a failing test, or a screenshot baseline, without approval.
+- Add features from §15 to V1.
+
+---
+
+## 14. Success criteria (V1 done = all true)
+
+Automated (all in PR CI):
+
+1. Every AC in §7 that isn't marked *(manual)* has a passing test.
+2. **End-to-end (Playwright, web, against the Docker image with fake yt-dlp and FakePlexServer):**
+   1. Open `/`, enter the token, and land on New Job.
+   2. Paste a Spotify album URL (Spotify mocked through a fixture proxy: `SAYONARA_SPOTIFY_API_BASE` override, test-only) and Resolve. The preview shows 5 tracks with planned paths from the `artist-album-numbered` preset; 1 is marked "already in library" (pre-seeded).
+   3. Untick one track and Download. The job detail shows live progress; the result is 3 Published, 1 Skipped(Duplicate), 1 Skipped(Deselected) and state `Completed`. Deselected and duplicate skips are not issues.
+   4. The library volume contains exactly 3 new files at the expected paths. Each has ID3v2.3 title, artist, album, track and art; there is no `.sayonara-part` file and the staging dir for the job is empty.
+   5. FakePlexServer received a refresh for exactly one album folder (mapped path) and title-lock PUTs for the 3 tracks. No playlist was created, because the source was an album.
+   6. A ListenBrainz weekly source with one below-threshold track ends `AwaitingReview`. Choosing candidate #2 publishes it, the job ends `Completed`, and the Plex playlist `Weekly Playlist 2026-05-05` is created with every track.
+   7. Downloaded shows the published tracks. Delete-from-library removes the file and its now-empty album folder.
+3. Server restart in the middle of a job resumes and completes (integration test).
+4. MDL parity suites (paths, sources, matching) pass with zero unexplained diffs.
+5. Roborazzi and Playwright baselines are committed and verified.
+6. The iOS app and Share Extension build for the simulator in CI.
+
+Manual sign-off *(owner)*:
+
+7. A TrueNAS `docker compose up` with real yt-dlp downloads one real album into `/mnt/POOL/storage-share/Music` with the right owner. Plex picks it up and the titles are locked.
+8. Sharing from the Spotify app on Android, and from Safari/Spotify on iOS (Download now), creates a job.
+9. The desktop app on macOS, Windows and Linux connects and shows live progress, and the web UI works from a phone browser over Tailscale.
+
+---
+
+## 15. Out of scope (Deferred, V2 backlog)
+
+| Item | Why deferred |
+|---|---|
+| Scheduled/recurring runs (replace MDL weekly container) | D8. MDL keeps doing it. |
+| In-app free-text YouTube search | D3. Only MDL's sources in V1. |
+| `youtu.be` short links as a source and plain non-music YouTube URLs beyond MDL's `watch?v=`/`playlist?list=` | D3 (accepted only as a review URL). |
+| Album search through MusicBrainz/Spotify metadata | D3 |
+| Formats other than MP3 (M4A, Opus, FLAC passthrough) | D4. `AudioQuality`/format enum leaves room. |
+| SMB/SFTP/rsync destinations; server off the NAS | D6. `Destination` interface exists. |
+| Push notifications (FCM/APNs), ntfy/webhooks, OS notifications | D15 |
+| Browsing the full NAS library tree | D17 |
+| Multiple users or accounts; QR-code token pairing | D9 |
+| Signed/notarized native installers in CI, app store distribution | D19 |
+| On-device engine (Android/desktop local yt-dlp) | D1 |
+| Phoebe's tint picker, multiple design systems | D20 |
+| MDL `audio_library_cleanup.py` features (album repair) | Not requested; separate tool. |
+| FTS search in Downloaded; cron expressions; per-source default templates | Simplicity. |
+| Spotify user-auth (private playlists) | Client-credentials only, as in MDL. |
+
+---
+
+## 16. Risks and open questions
+
+| # | Item | Proposed handling |
+|---|---|---|
+| Q1 | **Spotify Web API restrictions.** Since late 2024, client-credentials apps can't read Spotify-owned algorithmic/editorial playlists, and new apps may be in limited development mode. MDL has the same limitation. | Keep MDL behaviour; map 403/404 to a clear `spotify_error` hint ("Spotify-owned playlists can't be read with app credentials; export a CSV instead"). Owner to confirm this is acceptable. |
+| Q2 | YouTube bot checks and sign-in walls keep getting stricter. | Cookies upload, polite mode, daily yt-dlp updates, Deno in the image. The `SignInRequired` hint points to cookies. |
+| Q3 | **Resolved.** The iOS Share Extension needs an App Group and keychain sharing, so device builds need an Apple Developer team ID. | Accepted. The simulator build in CI needs none. The owner supplies a team ID for device testing. The Xcode project reads it from `iosApp/Configuration/Config.xcconfig` (`TEAM_ID=`), as in Phoebe. |
+| Q4 | Staging on a different dataset from the library makes the move non-atomic. | Supported (copy-verify-rename). `ServerInfo.sameFilesystem=false` shows a warning in Settings. |
+| Q5 | **Resolved.** The default owner 568:568 (TrueNAS `apps`) is correct and must stay configurable. | `PUID`/`PGID`/`UMASK` env vars (§10), applied by the entrypoint (§7.15 R2). `ServerInfo` reports the effective uid, gid and umask, and Settings › Server shows them (§7.4 R9). |
+| Q6 | **Resolved.** `CompletedWithIssues` covers only Failed tracks and tracks the user skipped in review. Deselected and duplicate skips count as `Completed`. | Encoded in §7.10 R1 and §14 step 2.3. |
+| Q7 | Web token storage in `localStorage` is readable by any script on the origin. | Acceptable for a LAN/Tailscale self-hosted tool. Same origin, no third-party scripts. The Connect screen explains it. |

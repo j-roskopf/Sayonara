@@ -1,0 +1,236 @@
+package com.sayonara.app.feature.library
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.sayonara.app.api.PublishedTrackDto
+import com.sayonara.app.data.server.JobsRepository
+import com.sayonara.app.data.server.LibraryRepository
+import com.sayonara.app.domain.UserMessage
+import com.sayonara.app.ui.EmptyMessage
+import com.sayonara.app.ui.ErrorBanner
+import com.sayonara.app.ui.MonospacePath
+import com.sayonara.app.ui.PageHeader
+import com.sayonara.app.ui.StateChip
+import com.sayonara.app.ui.SurfaceCard
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class LibraryUiState(
+    val tracks: List<PublishedTrackDto> = emptyList(),
+    val query: String = "",
+    val loading: Boolean = true,
+    val error: UserMessage? = null,
+)
+
+class LibraryViewModel(
+    private val library: LibraryRepository,
+    private val jobs: JobsRepository,
+) : ViewModel() {
+    private val _state = MutableStateFlow(LibraryUiState())
+    val state: StateFlow<LibraryUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            library.tracks.collect { tracks -> _state.update { it.copy(tracks = tracks, loading = false) } }
+        }
+        refresh()
+    }
+
+    fun setQuery(value: String) {
+        _state.update { it.copy(query = value) }
+    }
+
+    fun search() {
+        refresh(_state.value.query)
+    }
+
+    fun refresh(query: String = _state.value.query) {
+        _state.update { it.copy(loading = true) }
+        viewModelScope.launch {
+            try {
+                library.load(query)
+                _state.update { it.copy(loading = false, error = null) }
+            } catch (error: Throwable) {
+                _state.update { it.copy(loading = false, error = UserMessage(error.message ?: "Could not load the library.")) }
+            }
+        }
+    }
+
+    fun delete(trackId: String) {
+        viewModelScope.launch {
+            try {
+                library.delete(trackId)
+            } catch (error: Throwable) {
+                _state.update { it.copy(error = UserMessage(error.message ?: "Could not delete that track.")) }
+            }
+        }
+    }
+
+    fun redownload(trackId: String, onJob: (String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val job = library.redownload(trackId)
+                jobs.refresh()
+                onJob(job.id)
+            } catch (error: Throwable) {
+                _state.update { it.copy(error = UserMessage(error.message ?: "Could not re-download that track.")) }
+            }
+        }
+    }
+}
+
+data class DownloadedActions(
+    val onQueryChange: (String) -> Unit,
+    val onSearch: () -> Unit,
+    val onRedownload: (String) -> Unit,
+    val onDelete: (String) -> Unit,
+    val onOpenJob: (String) -> Unit = {},
+)
+
+@Composable
+fun DownloadedRoute(viewModel: LibraryViewModel, onOpenJob: (String) -> Unit) {
+    val state by viewModel.state.collectAsState()
+    LaunchedEffect(Unit) { viewModel.refresh() }
+    DownloadedScreen(
+        state = state,
+        actions = DownloadedActions(
+            onQueryChange = viewModel::setQuery,
+            onSearch = viewModel::search,
+            onRedownload = { id -> viewModel.redownload(id, onOpenJob) },
+            onDelete = viewModel::delete,
+            onOpenJob = onOpenJob,
+        ),
+    )
+}
+
+@Composable
+fun DownloadedScreen(state: LibraryUiState, actions: DownloadedActions) {
+    var deleteTarget by remember { mutableStateOf<PublishedTrackDto?>(null) }
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("Downloaded", "What Sayonara has published to the library.")
+        Column(Modifier.padding(horizontal = 24.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = actions.onQueryChange,
+                    label = { Text("Search title, artist or album") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "Search downloaded tracks" },
+                )
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = actions.onSearch) { Text("Search") }
+            }
+            val error = state.error
+            if (error != null) {
+                Spacer(Modifier.height(8.dp))
+                ErrorBanner(error.text, error.hint)
+            }
+            if (state.tracks.isEmpty() && !state.loading) {
+                EmptyMessage("Nothing published yet.")
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(state.tracks, key = { it.id }) { track ->
+                        DownloadedRow(
+                            track = track,
+                            onRedownload = { actions.onRedownload(track.id) },
+                            onDelete = { deleteTarget = track },
+                            onOpenJob = { track.jobId?.let(actions.onOpenJob) },
+                        )
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete from library?") },
+            text = {
+                Column {
+                    Text(target.title)
+                    MonospacePath(target.relativePath)
+                    Text("This removes the file and any empty album folders. It cannot be undone.")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        actions.onDelete(target.id)
+                        deleteTarget = null
+                    },
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DownloadedRow(
+    track: PublishedTrackDto,
+    onRedownload: () -> Unit,
+    onDelete: () -> Unit,
+    onOpenJob: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                track.artists + (track.album?.let { " · $it" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            MonospacePath(track.relativePath)
+            Text(
+                "${track.publishedAt.take(10)} · ${track.quality.label}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        StateChip("${track.sizeBytes / 1024 / 1024} MB")
+        if (track.jobId != null) {
+            TextButton(onClick = onOpenJob) { Text("Source job") }
+        }
+        TextButton(onClick = onRedownload) { Text("Re-download") }
+        TextButton(onClick = onDelete) { Text("Delete") }
+    }
+}

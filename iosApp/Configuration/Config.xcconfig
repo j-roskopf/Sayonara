@@ -1,0 +1,7 @@
+TEAM_ID=
+BUNDLE_ID=com.sayonara.app
+APP_NAME=Sayonara
+IPHONEOS_DEPLOYMENT_TARGET = 16.0
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = i386 x86_64
+ARCHS[sdk=iphonesimulator*] = arm64
+SWIFT_VERSION = 5.0

@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Wait",
+    "artists": "M83",
+    "album": "Hurry Up, We're Dreaming",
+    "durationMs": 223000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "w1",
+      "url": "https://www.youtube.com/watch?v=w1",
+      "title": "M83 - Wait (Official Video)",
+      "channel": "M83",
+      "durationMs": 223000,
+      "viewCount": 20000000
+    },
+    {
+      "videoId": "w2",
+      "url": "https://www.youtube.com/watch?v=w2",
+      "title": "Wait",
+      "channel": "M83 - Topic",
+      "durationMs": 224000,
+      "viewCount": 2000000
+    }
+  ],
+  "expectedScores": {
+    "w1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "w2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "w1",
+    "w2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=w1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

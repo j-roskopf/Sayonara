@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Tadow",
+    "artists": "Masego; FKJ",
+    "album": "Lady Lady",
+    "durationMs": 302000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "ta1",
+      "url": "https://www.youtube.com/watch?v=ta1",
+      "title": "Masego & FKJ - Tadow",
+      "channel": "Masego",
+      "durationMs": 302000,
+      "viewCount": 90000000
+    },
+    {
+      "videoId": "ta2",
+      "url": "https://www.youtube.com/watch?v=ta2",
+      "title": "Tadow",
+      "channel": "Masego - Topic",
+      "durationMs": 301000,
+      "viewCount": 5000000
+    }
+  ],
+  "expectedScores": {
+    "ta1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "ta2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "ta1",
+    "ta2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=ta1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Genesis",
+    "artists": "Grimes",
+    "album": "Visions",
+    "durationMs": 241000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "gr1",
+      "url": "https://www.youtube.com/watch?v=gr1",
+      "title": "Grimes - Genesis (Official Video)",
+      "channel": "Grimes",
+      "durationMs": 241000,
+      "viewCount": 30000000
+    },
+    {
+      "videoId": "gr2",
+      "url": "https://www.youtube.com/watch?v=gr2",
+      "title": "Genesis",
+      "channel": "Grimes - Topic",
+      "durationMs": 242000,
+      "viewCount": 5000000
+    }
+  ],
+  "expectedScores": {
+    "gr1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "gr2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "gr1",
+    "gr2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=gr1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Feel Good Inc.",
+    "artists": "Gorillaz; De La Soul",
+    "album": "Demon Days",
+    "durationMs": 221000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "g1",
+      "url": "https://www.youtube.com/watch?v=g1",
+      "title": "Gorillaz - Feel Good Inc. (Official Video)",
+      "channel": "Gorillaz",
+      "durationMs": 221000,
+      "viewCount": 500000000
+    },
+    {
+      "videoId": "g2",
+      "url": "https://www.youtube.com/watch?v=g2",
+      "title": "Feel Good Inc.",
+      "channel": "Gorillaz - Topic",
+      "durationMs": 222000,
+      "viewCount": 20000000
+    }
+  ],
+  "expectedScores": {
+    "g1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "g2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "g1",
+    "g2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=g1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

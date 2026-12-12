@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Hyperballad",
+    "artists": "Björk",
+    "album": "Post",
+    "durationMs": 322000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "b1",
+      "url": "https://www.youtube.com/watch?v=b1",
+      "title": "Björk - Hyperballad (Official Video)",
+      "channel": "Björk",
+      "durationMs": 322000,
+      "viewCount": 10000000
+    },
+    {
+      "videoId": "b2",
+      "url": "https://www.youtube.com/watch?v=b2",
+      "title": "Hyperballad",
+      "channel": "Björk - Topic",
+      "durationMs": 323000,
+      "viewCount": 2000000
+    }
+  ],
+  "expectedScores": {
+    "b1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "b2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "b1",
+    "b2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=b1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

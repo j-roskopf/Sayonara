@@ -1,0 +1,45 @@
+insertPublished:
+INSERT INTO published_tracks(id, relative_path, norm_key, spotify_track_id, recording_mbid,
+  youtube_video_id, title, artists, album, job_id, template, quality, size_bytes, published_at, missing)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updatePublished:
+UPDATE published_tracks SET relative_path = ?, norm_key = ?, spotify_track_id = ?, recording_mbid = ?,
+  youtube_video_id = ?, title = ?, artists = ?, album = ?, job_id = ?, template = ?, quality = ?,
+  size_bytes = ?, published_at = ?, missing = ?
+WHERE id = ?;
+
+markPublishedMissing:
+UPDATE published_tracks SET missing = 1 WHERE id = ?;
+
+getPublished:
+SELECT * FROM published_tracks WHERE id = ?;
+
+getPublishedByPath:
+SELECT * FROM published_tracks WHERE relative_path = ?;
+
+getPublishedByNorm:
+SELECT * FROM published_tracks WHERE norm_key = ? AND missing = 0;
+
+getPublishedBySpotify:
+SELECT * FROM published_tracks WHERE spotify_track_id = ? AND missing = 0;
+
+getPublishedByMbid:
+SELECT * FROM published_tracks WHERE recording_mbid = ? AND missing = 0;
+
+getPublishedByYouTube:
+SELECT * FROM published_tracks WHERE youtube_video_id = ? AND missing = 0;
+
+listPublished:
+SELECT * FROM published_tracks WHERE missing = 0 ORDER BY published_at DESC LIMIT ? OFFSET ?;
+
+searchPublished:
+SELECT * FROM published_tracks WHERE missing = 0
+  AND (title LIKE :query OR artists LIKE :query OR album LIKE :query)
+ORDER BY published_at DESC LIMIT :limit OFFSET :offset;
+
+deletePublished:
+DELETE FROM published_tracks WHERE id = ?;
+
+deletePublishedByPath:
+DELETE FROM published_tracks WHERE relative_path = ?;

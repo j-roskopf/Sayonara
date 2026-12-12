@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Pyramids",
+    "artists": "Frank Ocean",
+    "album": "Channel Orange",
+    "durationMs": 561000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "fo1",
+      "url": "https://www.youtube.com/watch?v=fo1",
+      "title": "Frank Ocean - Pyramids",
+      "channel": "Frank Ocean",
+      "durationMs": 561000,
+      "viewCount": 30000000
+    },
+    {
+      "videoId": "fo2",
+      "url": "https://www.youtube.com/watch?v=fo2",
+      "title": "Pyramids",
+      "channel": "Frank Ocean - Topic",
+      "durationMs": 560000,
+      "viewCount": 5000000
+    }
+  ],
+  "expectedScores": {
+    "fo1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "fo2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "fo1",
+    "fo2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=fo1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

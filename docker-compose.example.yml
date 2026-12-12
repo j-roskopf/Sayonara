@@ -1,0 +1,30 @@
+services:
+  sayonara:
+    image: ghcr.io/j-roskopf/sayonara:latest
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: sayonara
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PUID: "568"
+      PGID: "568"
+      UMASK: "002"
+      TZ: "America/Chicago"
+      # Optional: pin the bearer token. Otherwise it is generated on first start
+      # and printed once at WARN level in the logs.
+      # SAYONARA_API_TOKEN: "change-me"
+      # Optional credentials (they lock the matching Settings field):
+      # SPOTIFY_CLIENT_ID: ""
+      # SPOTIFY_CLIENT_SECRET: ""
+      # PLEX_URL: "http://192.168.1.10:32400"
+      # PLEX_TOKEN: ""
+      # PLEX_SECTION_ID: "1"
+      # PLEX_PATH_MAP: "/music=/data/Music"
+    volumes:
+      - /mnt/POOL/storage-share/Music:/music
+      # Keep staging on the same dataset as the library so publishes are atomic moves.
+      - /mnt/POOL/storage-share/.sayonara-staging:/staging
+      - /mnt/POOL/apps/sayonara/config:/config

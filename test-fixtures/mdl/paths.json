@@ -1,0 +1,286 @@
+{
+  "inputs": [
+    {
+      "track": "Midnight City",
+      "artists": "M83",
+      "album": "Hurry Up, We're Dreaming",
+      "expectedPath": "M83/Hurry Up, We're Dreaming/Midnight City.mp3"
+    },
+    {
+      "track": "Intro",
+      "artists": "The xx",
+      "album": "xx",
+      "expectedPath": "The xx/xx/Intro.mp3"
+    },
+    {
+      "track": "Never Let Me Down Again",
+      "artists": "Depeche Mode",
+      "album": "Music for the Masses",
+      "expectedPath": "Depeche Mode/Music for the Masses/Never Let Me Down Again.mp3"
+    },
+    {
+      "track": "Nude",
+      "artists": "Radiohead",
+      "album": "In Rainbows",
+      "expectedPath": "Radiohead/In Rainbows/Nude.mp3"
+    },
+    {
+      "track": "Redbone",
+      "artists": "Childish Gambino",
+      "album": "Awaken, My Love!",
+      "expectedPath": "Childish Gambino/Awaken, My Love!/Redbone.mp3"
+    },
+    {
+      "track": "Time",
+      "artists": "Pink Floyd",
+      "album": "The Dark Side of the Moon",
+      "expectedPath": "Pink Floyd/The Dark Side of the Moon/Time.mp3"
+    },
+    {
+      "track": "Teardrop",
+      "artists": "Massive Attack",
+      "album": "Mezzanine",
+      "expectedPath": "Massive Attack/Mezzanine/Teardrop.mp3"
+    },
+    {
+      "track": "Windowlicker",
+      "artists": "Aphex Twin",
+      "album": "Windowlicker",
+      "expectedPath": "Aphex Twin/Windowlicker/Windowlicker.mp3"
+    },
+    {
+      "track": "A Case of You",
+      "artists": "Joni Mitchell",
+      "album": "Blue",
+      "expectedPath": "Joni Mitchell/Blue/A Case of You.mp3"
+    },
+    {
+      "track": "Dreams",
+      "artists": "Fleetwood Mac",
+      "album": "Rumours",
+      "expectedPath": "Fleetwood Mac/Rumours/Dreams.mp3"
+    },
+    {
+      "track": "Cherry Wine (Live)",
+      "artists": "Hozier",
+      "album": "Hozier",
+      "expectedPath": "Hozier/Hozier/Cherry Wine (Live).mp3"
+    },
+    {
+      "track": "The Less I Know the Better",
+      "artists": "Tame Impala",
+      "album": "Currents",
+      "expectedPath": "Tame Impala/Currents/The Less I Know the Better.mp3"
+    },
+    {
+      "track": "Los Angeles",
+      "artists": "The Midnight",
+      "album": "Days of Thunder",
+      "expectedPath": "The Midnight/Days of Thunder/Los Angeles.mp3"
+    },
+    {
+      "track": "Blue Monday",
+      "artists": "New Order",
+      "album": "Power, Corruption & Lies",
+      "expectedPath": "New Order/Power, Corruption & Lies/Blue Monday.mp3"
+    },
+    {
+      "track": "Wuthering Heights",
+      "artists": "Kate Bush",
+      "album": "The Kick Inside",
+      "expectedPath": "Kate Bush/The Kick Inside/Wuthering Heights.mp3"
+    },
+    {
+      "track": "Losing My Edge",
+      "artists": "LCD Soundsystem",
+      "album": "Losing My Edge",
+      "expectedPath": "LCD Soundsystem/Losing My Edge/Losing My Edge.mp3"
+    },
+    {
+      "track": "Sing About Me, I'm Dying of Thirst",
+      "artists": "Kendrick Lamar",
+      "album": "good kid, m.A.A.d city",
+      "expectedPath": "Kendrick Lamar/good kid, m.A.A.d city/Sing About Me, I'm Dying of Thirst.mp3"
+    },
+    {
+      "track": "A&W",
+      "artists": "Lana Del Rey",
+      "album": "Did you know that there's a tunnel under Ocean Blvd",
+      "expectedPath": "Lana Del Rey/Did you know that there's a tunnel under Ocean Blvd/A&W.mp3"
+    },
+    {
+      "track": "Simulation Swarm",
+      "artists": "Big Thief",
+      "album": "Dragon New Warm Mountain I Believe in You",
+      "expectedPath": "Big Thief/Dragon New Warm Mountain I Believe in You/Simulation Swarm.mp3"
+    },
+    {
+      "track": "Everything in Its Right Place",
+      "artists": "Radiohead",
+      "album": "Kid A",
+      "expectedPath": "Radiohead/Kid A/Everything in Its Right Place.mp3"
+    },
+    {
+      "track": "Comfortably Numb",
+      "artists": "Pink Floyd",
+      "album": "The Wall",
+      "expectedPath": "Pink Floyd/The Wall/Comfortably Numb.mp3"
+    },
+    {
+      "track": "Hyperballad",
+      "artists": "Björk",
+      "album": "Post",
+      "expectedPath": "Björk/Post/Hyperballad.mp3"
+    },
+    {
+      "track": "Once in a Lifetime",
+      "artists": "Talking Heads",
+      "album": "Remain in Light",
+      "expectedPath": "Talking Heads/Remain in Light/Once in a Lifetime.mp3"
+    },
+    {
+      "track": "Re: Stacks",
+      "artists": "Bon Iver",
+      "album": "For Emma, Forever Ago",
+      "expectedPath": "Bon Iver/For Emma, Forever Ago/Re- Stacks.mp3"
+    },
+    {
+      "track": "Pyramids",
+      "artists": "Frank Ocean",
+      "album": "Channel Orange",
+      "expectedPath": "Frank Ocean/Channel Orange/Pyramids.mp3"
+    },
+    {
+      "track": "Genesis",
+      "artists": "Grimes",
+      "album": "Visions",
+      "expectedPath": "Grimes/Visions/Genesis.mp3"
+    },
+    {
+      "track": "Strobe",
+      "artists": "deadmau5",
+      "album": "For Lack of a Better Name",
+      "expectedPath": "deadmau5/For Lack of a Better Name/Strobe.mp3"
+    },
+    {
+      "track": "Wait",
+      "artists": "M83",
+      "album": "Hurry Up, We're Dreaming",
+      "expectedPath": "M83/Hurry Up, We're Dreaming/Wait.mp3"
+    },
+    {
+      "track": "Space Song",
+      "artists": "Beach House",
+      "album": "Depression Cherry",
+      "expectedPath": "Beach House/Depression Cherry/Space Song.mp3"
+    },
+    {
+      "track": "Fade Into You",
+      "artists": "Mazzy Star",
+      "album": "So Tonight That I Might See",
+      "expectedPath": "Mazzy Star/So Tonight That I Might See/Fade Into You.mp3"
+    },
+    {
+      "track": "The Chain",
+      "artists": "Fleetwood Mac",
+      "album": "Rumours",
+      "expectedPath": "Fleetwood Mac/Rumours/The Chain.mp3"
+    },
+    {
+      "track": "Svefn-g-englar",
+      "artists": "Sigur Rós",
+      "album": "Ágætis byrjun",
+      "expectedPath": "Sigur Rós/Ágætis byrjun/Svefn-g-englar.mp3"
+    },
+    {
+      "track": "Paranoid Android",
+      "artists": "Radiohead",
+      "album": "OK Computer",
+      "expectedPath": "Radiohead/OK Computer/Paranoid Android.mp3"
+    },
+    {
+      "track": "Such Great Heights",
+      "artists": "The Postal Service",
+      "album": "Give Up",
+      "expectedPath": "The Postal Service/Give Up/Such Great Heights.mp3"
+    },
+    {
+      "track": "This Must Be the Place (Naive Melody)",
+      "artists": "Talking Heads",
+      "album": "Speaking in Tongues",
+      "expectedPath": "Talking Heads/Speaking in Tongues/This Must Be the Place (Naive Melody).mp3"
+    },
+    {
+      "track": "Take Five",
+      "artists": "The Dave Brubeck Quartet",
+      "album": "Time Out",
+      "expectedPath": "The Dave Brubeck Quartet/Time Out/Take Five.mp3"
+    },
+    {
+      "track": "Tadow",
+      "artists": "Masego; FKJ",
+      "album": "Lady Lady",
+      "expectedPath": "Masego/Lady Lady/Tadow.mp3"
+    },
+    {
+      "track": "Feel Good Inc.",
+      "artists": "Gorillaz; De La Soul",
+      "album": "Demon Days",
+      "expectedPath": "Gorillaz/Demon Days/Feel Good Inc.mp3"
+    },
+    {
+      "track": "Kerala",
+      "artists": "Bonobo",
+      "album": "Migration",
+      "expectedPath": "Bonobo/Migration/Kerala.mp3"
+    },
+    {
+      "track": "Breathe (In the Air)",
+      "artists": "Pink Floyd",
+      "album": "The Dark Side of the Moon",
+      "expectedPath": "Pink Floyd/The Dark Side of the Moon/Breathe (In the Air).mp3"
+    },
+    {
+      "track": "The Artist - Some Song",
+      "artists": "The Artist",
+      "album": "Album One",
+      "expectedPath": "The Artist/Album One/Some Song.mp3"
+    },
+    {
+      "track": "AC/DC: Live?",
+      "artists": "AC/DC",
+      "album": "Back in Black: The Hits",
+      "expectedPath": "AC-DC/Back in Black- The Hits/Live.mp3"
+    },
+    {
+      "track": "  Spaced Out  ",
+      "artists": "  Artist Name  ",
+      "album": "  Album Name  ",
+      "expectedPath": "Artist Name/Album Name/Spaced Out.mp3"
+    },
+    {
+      "track": "Unicode Ünïcödé 日本語",
+      "artists": "Ärtist",
+      "album": "Álbum",
+      "expectedPath": "Ärtist/Álbum/Unicode Ünïcödé 日本語.mp3"
+    },
+    {
+      "track": "Seven",
+      "artists": "Beach House",
+      "album": "7",
+      "expectedPath": "Beach House/7/Seven.mp3"
+    },
+    {
+      "track": "The Very Long Song Title That Continues Long Past The Point Where Any Sensible Song Would Have Ended And Keeps Going Because We Need To Test Long Titles",
+      "artists": "Long Artist",
+      "album": "Long Album",
+      "expectedPath": "Long Artist/Long Album/The Very Long Song Title That Continues Long Past The Point Where Any Sensible Song Would Have Ended And Keeps Going Because We Need To Test Long Titles.mp3"
+    },
+    {
+      "track": "Artist - Title",
+      "artists": "Artist",
+      "album": "Album",
+      "expectedPath": "Artist/Album/Title.mp3"
+    }
+  ]
+}

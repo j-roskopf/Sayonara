@@ -1,0 +1,77 @@
+{
+  "track": {
+    "title": "A&W",
+    "artists": "Lana Del Rey",
+    "album": "Did you know that there's a tunnel under Ocean Blvd",
+    "durationMs": 435000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "l1",
+      "url": "https://www.youtube.com/watch?v=l1",
+      "title": "Lana Del Rey - A&W (Official Audio)",
+      "channel": "Lana Del Rey",
+      "durationMs": 435000,
+      "viewCount": 20000000
+    },
+    {
+      "videoId": "l2",
+      "url": "https://www.youtube.com/watch?v=l2",
+      "title": "A&W",
+      "channel": "Lana Del Rey - Topic",
+      "durationMs": 436000,
+      "viewCount": 2000000
+    }
+  ],
+  "expectedScores": {
+    "l1": {
+      "score": 140,
+      "reasons": [
+        "title",
+        "artist",
+        "album",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        140,
+        0
+      ]
+    },
+    "l2": {
+      "score": 140,
+      "reasons": [
+        "title",
+        "artist",
+        "album",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        140,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "l1",
+    "l2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=l1",
+    "score": 140,
+    "reasons": [
+      "title",
+      "artist",
+      "album",
+      "official-ish",
+      "duration-exact"
+    ]
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "track": {
+    "title": "Time",
+    "artists": "Pink Floyd",
+    "album": "The Dark Side of the Moon",
+    "durationMs": 413000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "p1",
+      "url": "https://www.youtube.com/watch?v=p1",
+      "title": "Pink Floyd - Time (Official Audio)",
+      "channel": "Pink Floyd",
+      "durationMs": 413000,
+      "viewCount": 60000000
+    },
+    {
+      "videoId": "p2",
+      "url": "https://www.youtube.com/watch?v=p2",
+      "title": "Time",
+      "channel": "Pink Floyd - Topic",
+      "durationMs": 414000,
+      "viewCount": 10000000
+    },
+    {
+      "videoId": "p3",
+      "url": "https://www.youtube.com/watch?v=p3",
+      "title": "Time (Remastered 2011)",
+      "channel": "Pink Floyd",
+      "durationMs": 412000,
+      "viewCount": 5000000
+    }
+  ],
+  "expectedScores": {
+    "p1": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        132,
+        0
+      ]
+    },
+    "p2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    },
+    "p3": {
+      "score": 104,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact",
+        "penalty-remastered"
+      ],
+      "rank": [
+        5,
+        -1000,
+        104,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "p1",
+    "p2",
+    "p3"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=p1",
+    "score": 132,
+    "reasons": [
+      "title",
+      "artist",
+      "official-ish",
+      "duration-exact"
+    ]
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "track": {
+    "title": "Windowlicker",
+    "artists": "Aphex Twin",
+    "album": "Windowlicker",
+    "durationMs": 366000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "a1",
+      "url": "https://www.youtube.com/watch?v=a1",
+      "title": "Aphex Twin - Windowlicker",
+      "channel": "Aphex Twin",
+      "durationMs": 366000,
+      "viewCount": 10000000
+    },
+    {
+      "videoId": "a2",
+      "url": "https://www.youtube.com/watch?v=a2",
+      "title": "Windowlicker (Slowed + Reverb)",
+      "channel": "slowed",
+      "durationMs": 360000,
+      "viewCount": 500000
+    }
+  ],
+  "expectedScores": {
+    "a1": {
+      "score": 128,
+      "reasons": [
+        "title",
+        "artist",
+        "album",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        128,
+        0
+      ]
+    },
+    "a2": {
+      "score": 59,
+      "reasons": [
+        "title",
+        "album",
+        "duration-close",
+        "penalty-slowed"
+      ],
+      "rank": [
+        1,
+        59,
+        -6000,
+        1
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "a1",
+    "a2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=a1",
+    "score": 128,
+    "reasons": [
+      "title",
+      "artist",
+      "album",
+      "duration-exact"
+    ]
+  }
+}

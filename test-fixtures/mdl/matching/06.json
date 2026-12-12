@@ -1,0 +1,96 @@
+{
+  "track": {
+    "title": "Dreams",
+    "artists": "Fleetwood Mac",
+    "album": "Rumours",
+    "durationMs": 257000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "d1",
+      "url": "https://www.youtube.com/watch?v=d1",
+      "title": "Fleetwood Mac - Dreams (Official Music Video)",
+      "channel": "Fleetwood Mac",
+      "durationMs": 257000,
+      "viewCount": 100000000
+    },
+    {
+      "videoId": "d2",
+      "url": "https://www.youtube.com/watch?v=d2",
+      "title": "Dreams",
+      "channel": "Fleetwood Mac - Topic",
+      "durationMs": 256000,
+      "viewCount": 10000000
+    },
+    {
+      "videoId": "d3",
+      "url": "https://www.youtube.com/watch?v=d3",
+      "title": "Dreams (2004 Remaster)",
+      "channel": "Fleetwood Mac",
+      "durationMs": 258000,
+      "viewCount": 5000000
+    }
+  ],
+  "expectedScores": {
+    "d1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "d2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    },
+    "d3": {
+      "score": 104,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact",
+        "penalty-remaster"
+      ],
+      "rank": [
+        5,
+        -1000,
+        104,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "d1",
+    "d2",
+    "d3"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=d1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

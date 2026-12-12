@@ -1,0 +1,12 @@
+#!/bin/sh
+# Fake pip for YtDlpUpdater tests.
+set -eu
+MODE="${FAKE_PIP_MODE:-success}"
+if [ "$MODE" = "fail" ]; then
+  echo "ERROR: could not install yt-dlp" >&2
+  exit 1
+fi
+if [ -n "${FAKE_YTDLP_SCENARIO_DIR:-}" ] && [ -n "${FAKE_PIP_NEW_VERSION:-}" ]; then
+  printf '%s\n' "$FAKE_PIP_NEW_VERSION" > "$FAKE_YTDLP_SCENARIO_DIR/version.txt"
+fi
+exit 0

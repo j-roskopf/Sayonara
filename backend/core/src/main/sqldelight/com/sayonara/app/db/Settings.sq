@@ -1,0 +1,5 @@
+getSettings:
+SELECT * FROM settings WHERE id = 1;
+
+upsertSettings:
+INSERT OR REPLACE INTO settings(id, version, json) VALUES (1, ?, ?);

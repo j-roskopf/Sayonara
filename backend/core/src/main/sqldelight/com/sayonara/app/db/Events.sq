@@ -1,0 +1,11 @@
+insertEvent:
+INSERT INTO events(type, json, created_at) VALUES (?, ?, ?);
+
+lastEventSeq:
+SELECT COALESCE(MAX(seq), 0) FROM events;
+
+eventsSince:
+SELECT * FROM events WHERE seq > ? ORDER BY seq ASC LIMIT ?;
+
+pruneEvents:
+DELETE FROM events WHERE created_at < ?;

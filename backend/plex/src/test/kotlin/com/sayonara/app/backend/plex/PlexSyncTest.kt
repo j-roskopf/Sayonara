@@ -1,0 +1,251 @@
+package com.sayonara.app.backend.plex
+
+import com.sayonara.app.api.AudioQuality
+import com.sayonara.app.api.JobDto
+import com.sayonara.app.api.JobState
+import com.sayonara.app.api.JobTrackDto
+import com.sayonara.app.api.PlexJobStatus
+import com.sayonara.app.api.PlexSettings
+import com.sayonara.app.api.SecretKeys
+import com.sayonara.app.api.ServerSettingsDto
+import com.sayonara.app.api.SourceKind
+import com.sayonara.app.api.SourceSummary
+import com.sayonara.app.api.TrackCounts
+import com.sayonara.app.api.TrackMetadataDto
+import com.sayonara.app.api.TrackState
+import com.sayonara.app.backend.BackendConfig
+import com.sayonara.app.backend.DatabaseFactory
+import com.sayonara.app.backend.SayonaraDb
+import com.sayonara.app.backend.SecretsStore
+import com.sayonara.app.backend.SettingsStore
+import com.sayonara.app.backend.jobs.JobStore
+import com.sayonara.app.backend.jobs.StoredTrack
+import com.sayonara.app.backend.publish.DuplicateIndex
+import com.sayonara.app.backend.publish.MountedPathDestination
+import com.sayonara.app.backend.publish.PublishedRecord
+import com.sayonara.app.backend.testing.FakePlexServer
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+
+class PlexSyncTest {
+    private data class Fixture(
+        val config: BackendConfig,
+        val db: SayonaraDb,
+        val settings: SettingsStore,
+        val secrets: SecretsStore,
+        val jobs: JobStore,
+        val duplicates: DuplicateIndex,
+        val jobId: String,
+        val relativePath: String,
+    )
+
+    private fun fixture(plexUrl: String, plex: PlexSettings): Fixture {
+        val library = Files.createTempDirectory("plex-lib")
+        val config = BackendConfig(
+            libraryDir = library,
+            stagingDir = Files.createTempDirectory("plex-stage"),
+            configDir = Files.createTempDirectory("plex-config"),
+            testMode = true,
+        )
+        val db = SayonaraDb(DatabaseFactory(config).openInMemory())
+        val settings = SettingsStore(config, db)
+        settings.save(ServerSettingsDto(plex = plex), null)
+        val secrets = SecretsStore(config, emptyMap())
+        secrets.set(SecretKeys.PlexUrl, plexUrl)
+        secrets.set(SecretKeys.PlexToken, "token")
+        val destination = MountedPathDestination(library)
+        val duplicates = DuplicateIndex(db, destination)
+        val jobs = JobStore(db)
+
+        val relative = "Artist/Album/Track.mp3"
+        val target = library.resolve(relative)
+        Files.createDirectories(target.parent)
+        Files.writeString(target, "audio")
+
+        val metadata = TrackMetadataDto(title = "Track", artists = "Artist", album = "Album")
+        val track = JobTrackDto(
+            id = "track-1",
+            index = 0,
+            selected = true,
+            metadata = metadata,
+            plannedPath = relative,
+            state = TrackState.Published(relative),
+        )
+        val job = JobDto(
+            id = "job-1",
+            state = JobState.Completed,
+            source = SourceSummary(SourceKind.SpotifyPlaylist, "Playlist", "Weekly Playlist 2026-05-05", "spotify:playlist:x"),
+            template = "{artist}/{album}/{title}",
+            quality = AudioQuality.V0,
+            counts = TrackCounts(total = 1, published = 1),
+            plex = PlexJobStatus.NotConfigured,
+            createdAt = "2026-12-12T00:00:00Z",
+            updatedAt = "2026-12-12T00:00:00Z",
+            tracks = listOf(track),
+        )
+        jobs.insert(job, listOf(StoredTrack(track, 0)))
+        duplicates.record(
+            com.sayonara.app.layout.RelativePath(relative),
+            metadata,
+            "job-1",
+            job.template,
+            AudioQuality.V0,
+            5,
+        )
+        return Fixture(config, db, settings, secrets, jobs, duplicates, job.id, relative)
+    }
+
+    private fun plexSettings(fake: FakePlexServer, mapLocal: Path, replace: Boolean = true) = PlexSettings(
+        enabled = true,
+        sectionId = "1",
+        pathMaps = listOf("${mapLocal}=/data/Music"),
+        replacePlaylists = replace,
+        scanWaitSeconds = 0,
+        matchWaitSeconds = 0,
+        matchTimeoutSeconds = 0,
+    )
+
+    private fun sync(fixture: Fixture, fake: FakePlexServer): PlexSync = PlexSync(
+        settingsStore = fixture.settings,
+        secrets = fixture.secrets,
+        jobStore = fixture.jobs,
+        duplicates = fixture.duplicates,
+        libraryDir = fixture.config.libraryDir,
+        sleep = {},
+    ).apply {
+        createClient = { url, token -> PlexClient(HttpClient(CIO), url, token) }
+    }
+
+    @Test
+    fun `refreshes the mapped album, locks titles and creates the playlist`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(fake.url(), plexSettings(fake, Files.createTempDirectory("unused")))
+            // The fixture library path must match the path map source; rewrite the map to the actual library.
+            fixture.settings.save(
+                fixture.settings.load().copy(
+                    plex = plexSettings(fake, fixture.config.libraryDir),
+                ),
+                null,
+            )
+            fake.indexedFiles = mutableListOf("/data/Music/${fixture.relativePath}")
+            val job = sync(fixture, fake).sync(fixture.jobId)
+            assertEquals(PlexJobStatus.Done, job.plex)
+            assertEquals(listOf("/data/Music/Artist/Album"), fake.refreshedPaths)
+            assertEquals(1, fake.lockedTitles.size)
+            assertEquals(1, fake.createdPlaylists.size)
+            assertEquals("Weekly Playlist 2026-05-05", fake.createdPlaylists.first().first)
+            assertTrue(fake.createdPlaylists.first().second.contains("metadata/key-0"))
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `no-replace leaves an existing playlist alone`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(fake.url(), plexSettings(fake, Files.createTempDirectory("unused"), replace = false))
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir, replace = false)),
+                null,
+            )
+            fake.indexedFiles = mutableListOf("/data/Music/${fixture.relativePath}")
+            fake.playlists = mutableListOf(FakePlexServer.Playlist("p1", "Weekly Playlist 2026-05-05"))
+            val job = sync(fixture, fake).sync(fixture.jobId)
+            assertEquals(PlexJobStatus.Done, job.plex)
+            assertTrue(fake.createdPlaylists.isEmpty())
+            assertTrue(fake.deletedPlaylists.isEmpty())
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `replace deletes and recreates the playlist`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(fake.url(), plexSettings(fake, Files.createTempDirectory("unused")))
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            fake.indexedFiles = mutableListOf("/data/Music/${fixture.relativePath}")
+            fake.playlists = mutableListOf(FakePlexServer.Playlist("p1", "Weekly Playlist 2026-05-05"))
+            sync(fixture, fake).sync(fixture.jobId)
+            assertEquals(listOf("p1"), fake.deletedPlaylists)
+            assertEquals(1, fake.createdPlaylists.size)
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `index timeout reports unmatched tracks without failing the job`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(fake.url(), plexSettings(fake, Files.createTempDirectory("unused")))
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            fake.indexedFiles = mutableListOf()
+            val job = sync(fixture, fake).sync(fixture.jobId)
+            assertEquals(PlexJobStatus.Done, job.plex)
+            assertEquals(listOf("Track"), job.plexReport?.unmatched)
+            assertEquals(JobState.Completed, job.state)
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `a Plex failure only changes the Plex status`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(fake.url(), plexSettings(fake, Files.createTempDirectory("unused")))
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            fake.forceFailure = true
+            val job = sync(fixture, fake).sync(fixture.jobId)
+            assertTrue(job.plex is PlexJobStatus.Failed)
+            assertEquals(JobState.Completed, job.state)
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `connection test checks reachability, section and path map`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(fake.url(), plexSettings(fake, Files.createTempDirectory("unused")))
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            fake.indexedFiles = mutableListOf("/data/Music/${fixture.relativePath}")
+            val report = PlexConnectionTest(
+                settingsStore = fixture.settings,
+                secrets = fixture.secrets,
+                duplicates = fixture.duplicates,
+                libraryDir = fixture.config.libraryDir,
+                createClient = { url, token -> PlexClient(HttpClient(CIO), url, token) },
+            ).run()
+            assertTrue(report.passed, report.checks.joinToString { "${it.name}: ${it.passed} ${it.detail}" })
+            assertTrue(report.checks.any { it.name == "section" && it.passed })
+            assertTrue(report.checks.any { it.name == "pathMap" && it.passed })
+        } finally {
+            fake.stop()
+        }
+    }
+}

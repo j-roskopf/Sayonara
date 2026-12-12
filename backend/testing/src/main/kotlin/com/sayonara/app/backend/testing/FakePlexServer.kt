@@ -1,0 +1,144 @@
+package com.sayonara.app.backend.testing
+
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.delete
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.put
+import io.ktor.server.routing.routing
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * A small Plex HTTP stand-in that records calls and can delay indexing. Test-only.
+ */
+class FakePlexServer {
+    data class Playlist(val id: String, val title: String)
+
+    val refreshedPaths = mutableListOf<String>()
+    val wholeSectionRefreshes = mutableListOf<Boolean>()
+    val lockedTitles = mutableListOf<Pair<String, String>>()
+    val createdPlaylists = mutableListOf<Pair<String, String>>()
+    val deletedPlaylists = mutableListOf<String>()
+    val requestedPaths = mutableListOf<String>()
+
+    var indexedFiles: MutableList<String> = mutableListOf()
+    var pendingFiles: MutableList<String> = mutableListOf()
+    var indexDelayMillis: Long = 0
+    var forceFailure: Boolean = false
+    var playlists: MutableList<Playlist> = mutableListOf()
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val server = embeddedServer(Netty, port = 0) {
+        install(ContentNegotiation)
+        routing {
+            get("/identity") {
+                if (forceFailure) {
+                    call.respondText("boom", status = HttpStatusCode.InternalServerError)
+                    return@get
+                }
+                call.respondXml("""<MediaContainer machineIdentifier="machine-1" />""")
+            }
+            get("/library/sections") {
+                if (forceFailure) {
+                    call.respondText("boom", status = HttpStatusCode.InternalServerError)
+                    return@get
+                }
+                call.respondXml(
+                    """<MediaContainer><Directory key="1" type="artist" title="Music" /></MediaContainer>""",
+                )
+            }
+            get("/library/sections/1/refresh") {
+                if (forceFailure) {
+                    call.respondText("boom", status = HttpStatusCode.InternalServerError)
+                    return@get
+                }
+                val path = call.request.queryParameters["path"]
+                requestedPaths += path.orEmpty()
+                if (path == null) wholeSectionRefreshes += true else refreshedPaths += path
+                if (indexDelayMillis > 0 && pendingFiles.isNotEmpty()) {
+                    val files = pendingFiles.toList()
+                    scope.launch {
+                        delay(indexDelayMillis)
+                        indexedFiles = files.toMutableList()
+                    }
+                }
+                call.respondXml("""<MediaContainer />""")
+            }
+            get("/library/sections/1/all") {
+                call.respondXml(tracksXml(indexedFiles.mapIndexed { index, file ->
+                    Triple("key-$index", file.substringAfterLast('/').removeSuffix(".mp3"), file)
+                }))
+            }
+            get("/search") {
+                val query = call.request.queryParameters["query"].orEmpty()
+                call.respondXml(tracksXml(indexedFiles.mapIndexed { index, file ->
+                    val title = file.substringAfterLast('/').removeSuffix(".mp3")
+                    Triple("key-$index", title, file)
+                }.filter { query.isBlank() || it.second.contains(query, ignoreCase = true) }))
+            }
+            put("/library/sections/1/all") {
+                val id = call.request.queryParameters["id"].orEmpty()
+                val title = call.request.queryParameters["title.value"].orEmpty()
+                lockedTitles += id to title
+                call.respondXml("""<MediaContainer />""")
+            }
+            get("/playlists") {
+                call.respondXml(
+                    "<MediaContainer>" + playlists.joinToString("") {
+                        """<Playlist ratingKey="${it.id}" title="${escape(it.title)}" playlistType="audio" />"""
+                    } + "</MediaContainer>",
+                )
+            }
+            post("/playlists") {
+                if (forceFailure) {
+                    call.respondText("boom", status = HttpStatusCode.InternalServerError)
+                    return@post
+                }
+                val title = call.request.queryParameters["title"].orEmpty()
+                val uri = call.request.queryParameters["uri"].orEmpty()
+                createdPlaylists += title to uri
+                playlists += Playlist("playlist-${playlists.size + 1}", title)
+                call.respondXml("""<MediaContainer />""")
+            }
+            delete("/playlists/{id}") {
+                val id = call.parameters["id"].orEmpty()
+                deletedPlaylists += id
+                playlists.removeAll { it.id == id }
+                call.respondXml("""<MediaContainer />""")
+            }
+        }
+    }.start(wait = false)
+
+    suspend fun url(): String =
+        "http://127.0.0.1:${server.engine.resolvedConnectors().first().port}"
+
+    fun stop() {
+        server.stop(500, 1_000)
+    }
+
+    private fun tracksXml(tracks: List<Triple<String, String, String>>): String =
+        "<MediaContainer>" + tracks.joinToString("") { (key, title, file) ->
+            """<Track ratingKey="$key" title="${escape(title)}"><Media><Part file="${escape(file)}" /></Media></Track>"""
+        } + "</MediaContainer>"
+
+    private suspend fun io.ktor.server.application.ApplicationCall.respondXml(xml: String) {
+        respondText(xml, ContentType.parse("application/xml"))
+    }
+
+    private fun escape(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("\"", "&quot;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+}

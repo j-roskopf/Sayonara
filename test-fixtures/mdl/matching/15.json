@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "The Less I Know the Better",
+    "artists": "Tame Impala",
+    "album": "Currents",
+    "durationMs": 216000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "ti1",
+      "url": "https://www.youtube.com/watch?v=ti1",
+      "title": "Tame Impala - The Less I Know the Better (Official Video)",
+      "channel": "Tame Impala",
+      "durationMs": 216000,
+      "viewCount": 200000000
+    },
+    {
+      "videoId": "ti2",
+      "url": "https://www.youtube.com/watch?v=ti2",
+      "title": "The Less I Know the Better",
+      "channel": "Tame Impala - Topic",
+      "durationMs": 217000,
+      "viewCount": 20000000
+    }
+  ],
+  "expectedScores": {
+    "ti1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "ti2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "ti1",
+    "ti2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=ti1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

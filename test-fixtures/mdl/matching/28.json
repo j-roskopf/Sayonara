@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Re: Stacks",
+    "artists": "Bon Iver",
+    "album": "For Emma, Forever Ago",
+    "durationMs": 401000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "bi1",
+      "url": "https://www.youtube.com/watch?v=bi1",
+      "title": "Bon Iver - Re: Stacks",
+      "channel": "Bon Iver",
+      "durationMs": 401000,
+      "viewCount": 10000000
+    },
+    {
+      "videoId": "bi2",
+      "url": "https://www.youtube.com/watch?v=bi2",
+      "title": "Re: Stacks",
+      "channel": "Bon Iver - Topic",
+      "durationMs": 402000,
+      "viewCount": 1000000
+    }
+  ],
+  "expectedScores": {
+    "bi1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "bi2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "bi1",
+    "bi2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=bi1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

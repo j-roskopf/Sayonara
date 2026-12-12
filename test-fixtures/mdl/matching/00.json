@@ -1,0 +1,121 @@
+{
+  "track": {
+    "title": "Midnight City",
+    "artists": "M83",
+    "album": "Hurry Up, We're Dreaming",
+    "durationMs": 244000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "mc1",
+      "url": "https://www.youtube.com/watch?v=mc1",
+      "title": "M83 - Midnight City (Official Audio)",
+      "channel": "M83",
+      "durationMs": 244000,
+      "viewCount": 90000000
+    },
+    {
+      "videoId": "mc3",
+      "url": "https://www.youtube.com/watch?v=mc3",
+      "title": "M83 - Midnight City (Lyrics)",
+      "channel": "Lyrics",
+      "durationMs": 244500,
+      "viewCount": 2000000
+    },
+    {
+      "videoId": "mc2",
+      "url": "https://www.youtube.com/watch?v=mc2",
+      "title": "Midnight City",
+      "channel": "M83 - Topic",
+      "durationMs": 245000,
+      "viewCount": 10000000
+    },
+    {
+      "videoId": "mc4",
+      "url": "https://www.youtube.com/watch?v=mc4",
+      "title": "Midnight City (Cover)",
+      "channel": "Someone",
+      "durationMs": 240000,
+      "viewCount": 5000
+    }
+  ],
+  "expectedScores": {
+    "mc1": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        132,
+        0
+      ]
+    },
+    "mc3": {
+      "score": 104,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact",
+        "penalty-lyrics"
+      ],
+      "rank": [
+        5,
+        -500,
+        104,
+        0
+      ]
+    },
+    "mc2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    },
+    "mc4": {
+      "score": 51,
+      "reasons": [
+        "title",
+        "duration-close",
+        "penalty-cover"
+      ],
+      "rank": [
+        1,
+        51,
+        -4000,
+        2
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "mc1",
+    "mc3",
+    "mc2",
+    "mc4"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=mc1",
+    "score": 132,
+    "reasons": [
+      "title",
+      "artist",
+      "official-ish",
+      "duration-exact"
+    ]
+  }
+}

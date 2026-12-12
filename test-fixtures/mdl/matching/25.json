@@ -1,0 +1,75 @@
+{
+  "track": {
+    "title": "Intro",
+    "artists": "The xx",
+    "album": "xx",
+    "durationMs": 127000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "xx1",
+      "url": "https://www.youtube.com/watch?v=xx1",
+      "title": "The xx - Intro",
+      "channel": "The xx",
+      "durationMs": 127000,
+      "viewCount": 100000000
+    },
+    {
+      "videoId": "xx2",
+      "url": "https://www.youtube.com/watch?v=xx2",
+      "title": "Intro",
+      "channel": "The xx - Topic",
+      "durationMs": 128000,
+      "viewCount": 10000000
+    }
+  ],
+  "expectedScores": {
+    "xx1": {
+      "score": 128,
+      "reasons": [
+        "title",
+        "artist",
+        "album",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        128,
+        0
+      ]
+    },
+    "xx2": {
+      "score": 140,
+      "reasons": [
+        "title",
+        "artist",
+        "album",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        140,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "xx1",
+    "xx2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=xx1",
+    "score": 128,
+    "reasons": [
+      "title",
+      "artist",
+      "album",
+      "duration-exact"
+    ]
+  }
+}

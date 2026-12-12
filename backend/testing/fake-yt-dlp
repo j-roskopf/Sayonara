@@ -1,0 +1,86 @@
+#!/bin/sh
+# Fake yt-dlp for Sayonara tests. It switches on argv and is driven by
+# FAKE_YTDLP_SCENARIO_DIR. Never used in production.
+set -eu
+
+DIR="${FAKE_YTDLP_SCENARIO_DIR:?FAKE_YTDLP_SCENARIO_DIR must be set}"
+MODE="$(cat "$DIR/mode.txt" 2>/dev/null || echo success)"
+printf '%s' "$$" > "$DIR/pid" 2>/dev/null || true
+
+if [ "${1:-}" = "--version" ]; then
+  cat "$DIR/version.txt" 2>/dev/null || echo "2026.12.01"
+  exit 0
+fi
+
+DUMP=0
+DOWNLOAD=0
+SEARCH=""
+URL=""
+OUT=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dump-single-json) DUMP=1 ;;
+    -x|--extract-audio) DOWNLOAD=1 ;;
+    -o) shift; OUT="${1:-}" ;;
+    ytsearch*) SEARCH="$1" ;;
+    http://*|https://*) URL="$1" ;;
+  esac
+  shift
+done
+
+fail() {
+  echo "$2" >&2
+  exit "$1"
+}
+
+case "$MODE" in
+  forbidden) fail 1 "ERROR: unable to download video data: HTTP Error 403: Forbidden" ;;
+  signin) fail 1 "ERROR: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies" ;;
+  unavailable) fail 1 "ERROR: Video unavailable" ;;
+  ratelimit) fail 1 "ERROR: Unable to download webpage: HTTP Error 429: Too Many Requests" ;;
+  timeout) sleep 30; fail 1 "ERROR: timed out" ;;
+esac
+
+if [ "$DOWNLOAD" = "1" ]; then
+  if [ -z "$OUT" ]; then fail 2 "ERROR: fake yt-dlp got no -o"; fi
+  mkdir -p "$(dirname "$OUT")"
+  ACTIVE_DIR="$DIR/active"
+  mkdir -p "$ACTIVE_DIR"
+  touch "$ACTIVE_DIR/$$"
+  trap 'rm -f "$ACTIVE_DIR/$$"' EXIT
+  ACTIVE_COUNT=$(ls "$ACTIVE_DIR" | wc -l | tr -d ' ')
+  MAX_FILE="$DIR/max-concurrency.txt"
+  PREVIOUS_MAX=$(cat "$MAX_FILE" 2>/dev/null || echo 0)
+  if [ "$ACTIVE_COUNT" -gt "$PREVIOUS_MAX" ]; then printf '%s' "$ACTIVE_COUNT" > "$MAX_FILE"; fi
+  TARGET="$(printf '%s' "$OUT" | sed 's/%(title)\.200B/Fake Track/g; s/%(id)s/fakeid/g; s/%(ext)s/mp3/g')"
+  TOTAL=100
+  STEP=0
+  while [ "$STEP" -lt 4 ]; do
+    STEP=$((STEP + 1))
+    echo "download:SAYONARA|$((STEP * 25))|$TOTAL|$TOTAL"
+    sleep 0.2
+  done
+  if [ "$MODE" = "slow" ]; then sleep 5; fi
+  cp "$DIR/download.mp3" "$TARGET"
+  echo "$TARGET"
+  exit 0
+fi
+
+if [ -n "$SEARCH" ]; then
+  cat "$DIR/search.json"
+  exit 0
+fi
+
+if [ "$DUMP" = "1" ]; then
+  case "$URL" in
+    *playlist*|*list=*)
+      if [ -f "$DIR/metadata.json" ]; then cat "$DIR/metadata.json"; else cat "$DIR/video.json"; fi
+      ;;
+    *)
+      if [ -f "$DIR/video.json" ]; then cat "$DIR/video.json"; else cat "$DIR/metadata.json"; fi
+      ;;
+  esac
+  exit 0
+fi
+
+fail 2 "ERROR: fake yt-dlp did not understand argv: $*"
