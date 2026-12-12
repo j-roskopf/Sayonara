@@ -10,7 +10,7 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respond
 import org.slf4j.LoggerFactory
 
-class ApiException(
+open class ApiException(
     val code: String,
     override val message: String,
     val status: HttpStatusCode,

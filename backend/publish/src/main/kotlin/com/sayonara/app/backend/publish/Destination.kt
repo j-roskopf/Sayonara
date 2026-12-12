@@ -9,7 +9,12 @@ import java.nio.file.StandardCopyOption
 
 class AlreadyExistsException(val path: RelativePath) : RuntimeException("Already exists: $path")
 
-class PathOutsideLibraryException(val path: RelativePath) : RuntimeException("Path escapes the library root: $path")
+class PathOutsideLibraryException(val path: RelativePath) :
+    com.sayonara.app.backend.ApiException(
+        com.sayonara.app.api.ApiErrorCodes.PathOutsideLibrary,
+        "Path escapes the library root: $path",
+        io.ktor.http.HttpStatusCode.BadRequest,
+    )
 
 data class PublishedLocation(
     val relativePath: RelativePath,
