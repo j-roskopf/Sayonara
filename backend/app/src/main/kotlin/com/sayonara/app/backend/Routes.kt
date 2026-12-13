@@ -290,10 +290,18 @@ suspend fun streamEvents(services: SayonaraServices, session: ServerSSESession) 
             last = event.seq
         }
     }
+    // Flush the response headers immediately. Some clients/proxies drop an SSE request that
+    // has produced no bytes, and Ktor only commits the streaming response on the first send.
+    session.send(ServerSentEvent(event = "heartbeat", data = "{}"))
     val heartbeat = session.launch {
         while (isActive) {
             delay(15_000)
-            session.send(ServerSentEvent(event = "heartbeat", data = "{}"))
+            try {
+                session.send(ServerSentEvent(event = "heartbeat", data = "{}"))
+            } catch (disconnected: Throwable) {
+                if (disconnected is kotlinx.coroutines.CancellationException) throw disconnected
+                return@launch
+            }
         }
     }
     try {

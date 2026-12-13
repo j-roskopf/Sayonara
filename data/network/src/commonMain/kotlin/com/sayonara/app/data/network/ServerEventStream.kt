@@ -4,6 +4,8 @@ import com.sayonara.app.api.SayonaraJson
 import com.sayonara.app.api.ServerEvent
 import com.sayonara.app.domain.ConnectionState
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.sse.sse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -77,7 +79,17 @@ class ServerEventStream(
                         append(accessToken)
                     }
                 }
-                client.sse(urlString = url) {
+                client.sse(
+                    urlString = url,
+                    request = {
+                        // SSE is intentionally long-lived. The client-wide 30 s request timeout
+                        // would otherwise tear down an idle stream and flap "Reconnecting".
+                        timeout {
+                            requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                            socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                        }
+                    },
+                ) {
                     incoming.collect { event ->
                         val data = event.data ?: return@collect
                         val parsed = runCatching {
