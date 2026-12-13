@@ -11,7 +11,7 @@ RUN="$ROOT/.dev-docker"
 mkdir -p "$RUN/library" "$RUN/staging" "$RUN/config"
 chmod -R 777 "$RUN"
 
-./gradlew :composeApp:wasmJsBrowserDistribution --console=plain -q
+./gradlew :composeApp:wasmJsBrowserDistribution :backend:app:installDist --console=plain -q
 docker build -f backend/Dockerfile -t sayonara:dev .
 docker rm -f sayonara-dev >/dev/null 2>&1 || true
 

@@ -1,21 +1,6 @@
 # syntax=docker/dockerfile:1
-FROM eclipse-temurin:22-jdk AS build
-WORKDIR /src
-COPY gradlew gradlew.bat gradle.properties build.gradle.kts settings.backend.gradle.kts ./
-COPY gradle ./gradle
-COPY build-logic ./build-logic
-COPY api ./api
-COPY core/layout ./core/layout
-COPY backend ./backend
-RUN cp settings.backend.gradle.kts settings.gradle.kts \
-    && chmod +x gradlew \
-    && ./gradlew --no-daemon :backend:app:installDist
-
-# The Wasm bundle is produced by ./gradlew :composeApp:wasmJsBrowserDistribution.
-FROM eclipse-temurin:22-jdk AS web
-WORKDIR /src
-COPY composeApp/build/dist/wasmJs/productionExecutable/ /web/
-
+# Expects prebuilt artifacts from:
+#   ./gradlew :composeApp:wasmJsBrowserDistribution :backend:app:installDist
 FROM eclipse-temurin:22-jre
 
 RUN apt-get update \
@@ -30,10 +15,10 @@ RUN python3 -m venv /opt/yt-dlp \
     && /opt/yt-dlp/bin/pip install --no-cache-dir --upgrade pip \
     && /opt/yt-dlp/bin/pip install --no-cache-dir "yt-dlp[default]"
 
-COPY --from=build /src/backend/app/build/install/sayonara-server/ /app/
-COPY --from=web /web /app/web
+COPY backend/app/build/install/sayonara-server/ /app/
+COPY composeApp/build/dist/wasmJs/productionExecutable/ /app/web/
 COPY backend/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+RUN chmod +x /entrypoint.sh /app/bin/sayonara-server
 
 ENV SAYONARA_PORT=8080 \
     SAYONARA_LIBRARY_DIR=/music \

@@ -32,7 +32,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
-  docker:
+  docker-artifacts:
     needs: [version]
     runs-on: ubuntu-latest
     steps:
@@ -42,24 +42,92 @@ jobs:
           distribution: temurin
           java-version: "22"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build the web bundle
-        run: ./gradlew :composeApp:wasmJsBrowserDistribution --console=plain
+      - name: Build server and web artifacts
+        run: ./gradlew :composeApp:wasmJsBrowserDistribution :backend:app:installDist --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docker-artifacts
+          path: |
+            backend/app/build/install/sayonara-server/
+            composeApp/build/dist/wasmJs/productionExecutable/
+          if-no-files-found: error
+          retention-days: 1
+
+  docker-build:
+    needs: [version, docker-artifacts]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: docker-artifacts
+          path: .
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push the server image
+      - name: Build and push (${{ matrix.platform }})
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           file: backend/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ghcr.io/j-roskopf/sayonara:${{ needs.version.outputs.version }}
-            ghcr.io/j-roskopf/sayonara:latest
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=ghcr.io/j-roskopf/sayonara,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=docker-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=docker-${{ matrix.arch }}
+      - name: Export digest
+        run: |
+          digest="${{ steps.build.outputs.digest }}"
+          if [ -z "$digest" ]; then
+            echo "Error: build step did not output a digest" >&2
+            exit 1
+          fi
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  docker:
+    needs: [version, docker-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digests-*
+          path: /tmp/digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create manifest list and push
+        working-directory: /tmp/digests
+        run: |
+          docker buildx imagetools create \
+            -t "ghcr.io/j-roskopf/sayonara:${{ needs.version.outputs.version }}" \
+            -t "ghcr.io/j-roskopf/sayonara:latest" \
+            $(printf 'ghcr.io/j-roskopf/sayonara@sha256:%s ' *)
+      - name: Inspect manifest
+        run: docker buildx imagetools inspect "ghcr.io/j-roskopf/sayonara:${{ needs.version.outputs.version }}"
 
   android:
     needs: [version]

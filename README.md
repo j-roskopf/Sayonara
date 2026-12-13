@@ -24,7 +24,7 @@ described there.
 ```
 
 JDK-only server builds (no Android SDK) use the backend settings file. Gradle 9 removed the
-`-c` option, so copy it into place as the Dockerfile does:
+`-c` option, so copy it into place before building:
 
 ```bash
 cp settings.backend.gradle.kts settings.gradle.kts
@@ -85,7 +85,7 @@ Details on permissions, Plex, remote access and troubleshooting:
 ### Build from source
 
 ```bash
-./gradlew :composeApp:wasmJsBrowserDistribution
+./gradlew :composeApp:wasmJsBrowserDistribution :backend:app:installDist
 docker build -f backend/Dockerfile -t sayonara:dev .
 docker compose -f docker-compose.example.yml up
 ```

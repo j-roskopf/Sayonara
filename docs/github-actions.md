@@ -14,7 +14,7 @@ Runs on every pull request and on `main`:
 | `android` | `testAndroidHostTest`, `:androidApp:assembleDebug`, Roborazzi verify |
 | `screenshots` | `verifyRoborazziDesktop` + `verifyRoborazziAndroidHostTest` |
 | `ios` | simulator build of `iosApp` and `iosAppTests`, plus `:composeApp:iosSimulatorArm64Test` |
-| `docker` | Wasm bundle, `docker build`, container smoke (`/api/health`), Playwright e2e |
+| `docker` | Wasm + backend server build, cached `docker build`, container smoke (`/api/health`), Playwright e2e |
 | `playwright` | Playwright screenshots against the server-served bundle |
 
 Artifacts (Roborazzi diffs, Playwright report, server logs) are uploaded when a job fails.
@@ -28,8 +28,10 @@ servers and `backend/testing/fake-yt-dlp`; the Docker smoke run points
 Runs on a push to `main` (or manually with a version input):
 
 1. Computes the version from `gradle.properties` (`sayonara.versionName` / `sayonara.versionCode`).
-2. Builds the Wasm bundle and pushes `ghcr.io/j-roskopf/sayonara:{version}` and `:latest` for
-   `linux/amd64` and `linux/arm64`.
+2. Builds the Wasm bundle and backend distribution once on `ubuntu-latest`, then builds native
+   `linux/amd64` (`ubuntu-latest`) and `linux/arm64` (`ubuntu-24.04-arm`) images in parallel with
+   Buildx GHA layer caching and merges them into `ghcr.io/j-roskopf/sayonara:{version}` and
+   `:latest`.
 3. Builds client packages in parallel:
    - **Android** (`ubuntu-latest`): signed `.apk` and `.aab` when Android signing secrets are set.
    - **macOS** (`macos-latest`): `.dmg` signed with Developer ID (and notarized/stapled when
