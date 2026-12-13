@@ -1,5 +1,6 @@
 package com.sayonara.app.data.server
 
+import com.sayonara.app.api.BulkDeleteJobsRequest
 import com.sayonara.app.api.CreateJobRequest
 import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
@@ -149,6 +150,7 @@ class JobsRepository(
 
     suspend fun cancel(jobId: String): JobDto = updateDetail(api.cancelJob(jobId))
     suspend fun retryFailed(jobId: String): JobDto = updateDetail(api.retryFailed(jobId))
+    suspend fun resume(jobId: String): JobDto = updateDetail(api.resumeJob(jobId))
     suspend fun finish(jobId: String): JobDto = updateDetail(api.finishJob(jobId))
     suspend fun plexSync(jobId: String): JobDto = updateDetail(api.plexSync(jobId))
 
@@ -165,6 +167,27 @@ class JobsRepository(
         api.deleteJob(jobId)
         _jobs.update { list -> list.filterNot { it.id == jobId } }
         _jobDetails.update { it - jobId }
+    }
+
+    suspend fun deleteMany(jobIds: List<String>): List<String> {
+        if (jobIds.isEmpty()) return emptyList()
+        val deletedIds = try {
+            api.bulkDeleteJobs(BulkDeleteJobsRequest(ids = jobIds)).deletedIds
+        } catch (error: SayonaraApiException) {
+            if (error.status == 404 || error.status == 405) {
+                val removed = mutableListOf<String>()
+                for (id in jobIds) {
+                    runCatching { api.deleteJob(id) }.onSuccess { removed += id }
+                }
+                removed
+            } else {
+                throw error
+            }
+        }
+        val deletedSet = deletedIds.toSet()
+        _jobs.update { list -> list.filterNot { it.id in deletedSet } }
+        _jobDetails.update { details -> details - deletedSet }
+        return deletedIds
     }
 
     private fun updateDetail(job: JobDto): JobDto {

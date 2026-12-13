@@ -17,6 +17,10 @@ data class JobEventState(
 fun reduceJobEvent(state: JobEventState, event: ServerEvent): JobEventState = when (event) {
     is ServerEvent.JobCreated -> upsert(state, event.job)
     is ServerEvent.JobUpdated -> mergeSummary(state, event.job)
+    is ServerEvent.JobDeleted -> state.copy(
+        jobs = state.jobs.filterNot { it.id == event.jobId },
+        details = state.details - event.jobId,
+    )
     is ServerEvent.TrackUpdated -> {
         val details = state.details.toMutableMap()
         val job = details[event.jobId]

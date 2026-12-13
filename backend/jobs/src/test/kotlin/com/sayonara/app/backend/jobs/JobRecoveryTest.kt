@@ -78,4 +78,66 @@ class JobRecoveryTest {
         assertTrue(recovered.tracks.first { it.id == "t2" }.state is TrackState.NeedsReview)
         assertFalse(Files.exists(staging.jobDir(job.id)))
     }
+
+    @Test
+    fun `completed job with leftover pending or matching tracks is repaired to completed with issues`() = runTest {
+        val config = BackendConfig(
+            libraryDir = Files.createTempDirectory("lib"),
+            stagingDir = Files.createTempDirectory("stage"),
+            configDir = Files.createTempDirectory("cfg"),
+            testMode = true,
+        )
+        val db = SayonaraDb(DatabaseFactory(config).openInMemory())
+        val store = JobStore(db)
+        val staging = StagingArea(config.stagingDir)
+
+        val published = JobTrackDto(
+            id = "t1",
+            index = 0,
+            selected = true,
+            metadata = TrackMetadataDto(title = "Done", artists = "A"),
+            plannedPath = "A/Done.mp3",
+            duplicate = DuplicateStatus.None,
+            state = TrackState.Published("A/Done.mp3"),
+        )
+        val pending = JobTrackDto(
+            id = "t2",
+            index = 1,
+            selected = true,
+            metadata = TrackMetadataDto(title = "Pending", artists = "A"),
+            plannedPath = "A/Pending.mp3",
+            duplicate = DuplicateStatus.None,
+            state = TrackState.Pending,
+        )
+        val matching = JobTrackDto(
+            id = "t3",
+            index = 2,
+            selected = true,
+            metadata = TrackMetadataDto(title = "Matching", artists = "A"),
+            plannedPath = "A/Matching.mp3",
+            duplicate = DuplicateStatus.None,
+            state = TrackState.Matching,
+        )
+        val job = JobDto(
+            id = "job-stuck",
+            state = JobState.Completed,
+            source = SourceSummary(SourceKind.YouTubeMusicPlaylist, "Album", null, "x"),
+            template = "{title}",
+            quality = AudioQuality.V0,
+            counts = TrackCounts(total = 3, published = 1, pending = 1, matching = 1),
+            plex = PlexJobStatus.NotConfigured,
+            createdAt = "2026-12-12T00:00:00Z",
+            updatedAt = "2026-12-12T00:00:00Z",
+            tracks = listOf(published, pending, matching),
+        )
+        store.insert(job, listOf(StoredTrack(published, 0), StoredTrack(pending, 0), StoredTrack(matching, 0)))
+
+        JobRecovery.recover(store, staging)
+
+        val recovered = store.get(job.id)!!
+        assertEquals(JobState.CompletedWithIssues, recovered.state)
+        assertEquals(TrackState.Published("A/Done.mp3"), recovered.tracks.first { it.id == "t1" }.state)
+        assertEquals(TrackState.Pending, recovered.tracks.first { it.id == "t2" }.state)
+        assertEquals(TrackState.Pending, recovered.tracks.first { it.id == "t3" }.state)
+    }
 }

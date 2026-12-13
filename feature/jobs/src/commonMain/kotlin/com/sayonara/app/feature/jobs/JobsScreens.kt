@@ -18,10 +18,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -67,6 +70,8 @@ data class JobsListActions(
     val onCancel: (String) -> Unit,
     val onRetryFailed: (String) -> Unit,
     val onDelete: (String) -> Unit,
+    val onResume: (String) -> Unit = {},
+    val onDeleteMany: (List<String>) -> Unit = {},
 )
 
 @Composable
@@ -80,20 +85,45 @@ fun JobsListRoute(viewModel: JobsListViewModel, onOpenJob: (String) -> Unit) {
             onCancel = viewModel::cancel,
             onRetryFailed = viewModel::retryFailed,
             onDelete = viewModel::delete,
+            onResume = viewModel::resume,
+            onDeleteMany = viewModel::deleteMany,
         )
     }
     JobsListScreen(state, actions)
 }
 
 @Composable
-fun JobsListScreen(state: JobsListUiState, actions: JobsListActions) {
+fun JobsListScreen(
+    state: JobsListUiState,
+    actions: JobsListActions,
+    modifier: Modifier = Modifier,
+) {
     val filtered = state.jobs.filtered(state.filter)
-    Column(Modifier.fillMaxSize()) {
+    val hasDeletableJobs = state.jobs.any { it.canDelete }
+    var showCleanupDialog by remember { mutableStateOf(false) }
+
+    Column(modifier.fillMaxSize()) {
         PageHeader("Jobs", "${state.jobs.size} total") {
-            OutlinedButton(onClick = actions.onRefresh) { Text("Refresh") }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (hasDeletableJobs) {
+                    TextButton(
+                        onClick = { showCleanupDialog = true },
+                        enabled = "bulk" !in state.pendingActions,
+                    ) {
+                        Text("Clear…")
+                    }
+                }
+                OutlinedButton(onClick = actions.onRefresh) { Text("Refresh") }
+            }
         }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             JobFilter.entries.forEach { filter ->
@@ -101,7 +131,8 @@ fun JobsListScreen(state: JobsListUiState, actions: JobsListActions) {
                     color = if (filter == state.filter) MaterialTheme.colorScheme.primaryContainer
                     else MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.clickable { actions.onFilter(filter) }
+                    modifier = Modifier
+                        .clickable { actions.onFilter(filter) }
                         .semantics { contentDescription = "Filter ${filter.label}" },
                 ) {
                     Text(
@@ -119,21 +150,143 @@ fun JobsListScreen(state: JobsListUiState, actions: JobsListActions) {
         if (filtered.isEmpty()) {
             EmptyMessage("No jobs here yet. Resolve a source on New Job.")
         } else {
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp),
+            ) {
                 items(filtered, key = { it.id }) { job ->
-                    JobRow(job, actions)
+                    JobRow(
+                        job = job,
+                        actions = actions,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     HorizontalDivider()
                 }
             }
         }
     }
+
+    if (showCleanupDialog) {
+        JobCleanupDialog(
+            jobs = state.jobs,
+            onDismiss = { showCleanupDialog = false },
+            onConfirm = { ids ->
+                showCleanupDialog = false
+                actions.onDeleteMany(ids)
+            },
+        )
+    }
 }
 
 @Composable
-private fun JobRow(job: JobSummaryDto, actions: JobsListActions) {
+private fun JobCleanupDialog(
+    jobs: List<JobSummaryDto>,
+    onDismiss: () -> Unit,
+    onConfirm: (List<String>) -> Unit,
+) {
+    val countsByBucket = remember(jobs) {
+        JobCleanupBucket.entries.associateWith { bucket ->
+            jobs.count { it.cleanupBucket() == bucket }
+        }
+    }
+    val availableBuckets = remember(countsByBucket) {
+        JobCleanupBucket.entries.filter { (countsByBucket[it] ?: 0) > 0 }
+    }
+    var selectedBuckets by remember(availableBuckets) {
+        mutableStateOf(
+            availableBuckets
+                .filter { it.defaultSelected }
+                .toSet()
+                .ifEmpty { availableBuckets.toSet() },
+        )
+    }
+    val matchingJobs = jobs.jobsForCleanup(selectedBuckets)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Clear old jobs") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Removes job history records only. Downloaded files in your library are kept.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                availableBuckets.forEach { bucket ->
+                    val count = countsByBucket[bucket] ?: 0
+                    val checked = bucket in selectedBuckets
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selectedBuckets = if (checked) {
+                                    selectedBuckets - bucket
+                                } else {
+                                    selectedBuckets + bucket
+                                }
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { isChecked ->
+                                selectedBuckets = if (isChecked) {
+                                    selectedBuckets + bucket
+                                } else {
+                                    selectedBuckets - bucket
+                                }
+                            },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = bucket.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = count.toString(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(matchingJobs.map { it.id }) },
+                enabled = matchingJobs.isNotEmpty(),
+            ) {
+                Text(
+                    text = if (matchingJobs.size == 1) "Delete 1 job" else "Delete ${matchingJobs.size} jobs",
+                    color = if (matchingJobs.isNotEmpty()) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun JobRow(
+    job: JobSummaryDto,
+    actions: JobsListActions,
+    modifier: Modifier = Modifier,
+) {
     var menu by remember { mutableStateOf(false) }
+    val shownState = job.displayState
     Row(
-        Modifier.fillMaxWidth().clickable { actions.onOpen(job.id) }.padding(vertical = 12.dp),
+        modifier = modifier
+            .clickable { actions.onOpen(job.id) }
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -145,25 +298,49 @@ private fun JobRow(job: JobSummaryDto, actions: JobsListActions) {
             )
             Text(
                 "${job.createdAt.take(16).replace('T', ' ')} · ${job.counts.published}/${job.counts.total} published" +
+                    (if (job.counts.unfinishedRunnable > 0 && job.state != JobState.Draft) {
+                        " · ${job.counts.unfinishedRunnable} pending"
+                    } else {
+                        ""
+                    }) +
                     (if (job.counts.needsReview > 0) " · ${job.counts.needsReview} to review" else "") +
                     (if (job.counts.failed > 0) " · ${job.counts.failed} failed" else ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        StateChip(job.state.label, job.state.tone())
         Spacer(Modifier.width(8.dp))
+        StateChip(shownState.label, shownState.tone())
         Box {
-            TextButton(onClick = { menu = true }) { Text("…") }
+            IconButton(
+                onClick = { menu = true },
+                modifier = Modifier.semantics {
+                    contentDescription = "Actions for ${job.source.title ?: job.source.kind.name}"
+                },
+            ) {
+                Text("⋮", style = MaterialTheme.typography.titleLarge)
+            }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (job.state == JobState.Running || job.state == JobState.Queued || job.state == JobState.AwaitingReview) {
                     DropdownMenuItem(text = { Text("Cancel") }, onClick = { menu = false; actions.onCancel(job.id) })
                 }
-                if (job.counts.failed > 0) {
-                    DropdownMenuItem(text = { Text("Retry failed") }, onClick = { menu = false; actions.onRetryFailed(job.id) })
+                if (job.hasStuckPending) {
+                    DropdownMenuItem(
+                        text = { Text("Resume (${job.counts.unfinishedRunnable})") },
+                        onClick = { menu = false; actions.onResume(job.id) },
+                    )
                 }
-                if (job.state.isTerminal) {
-                    DropdownMenuItem(text = { Text("Delete record") }, onClick = { menu = false; actions.onDelete(job.id) })
+                if (job.counts.failed > 0 && job.state != JobState.Running && job.state != JobState.Queued) {
+                    DropdownMenuItem(
+                        text = { Text("Retry failed") },
+                        onClick = { menu = false; actions.onRetryFailed(job.id) },
+                    )
+                }
+                if (job.canDelete) {
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        onClick = { menu = false; actions.onDelete(job.id) },
+                    )
                 }
             }
         }
@@ -181,12 +358,14 @@ data class JobDetailActions(
     val onPlexSync: () -> Unit,
     val onBack: () -> Unit,
     val onRetryFailed: () -> Unit = {},
+    val onResume: () -> Unit = {},
+    val onDeleteJob: () -> Unit = {},
 )
 
 @Composable
 fun JobDetailRoute(viewModel: JobDetailViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsState()
-    val actions = remember(viewModel) {
+    val actions = remember(viewModel, onBack) {
         JobDetailActions(
             onReviewChoice = viewModel::review,
             onReviewUrlChange = viewModel::setReviewUrl,
@@ -198,6 +377,8 @@ fun JobDetailRoute(viewModel: JobDetailViewModel, onBack: () -> Unit) {
             onPlexSync = viewModel::plexSync,
             onBack = onBack,
             onRetryFailed = viewModel::retryFailed,
+            onResume = viewModel::resume,
+            onDeleteJob = { viewModel.delete(onBack) },
         )
     }
     JobDetailScreen(state, actions)
@@ -220,7 +401,9 @@ fun JobDetailScreen(state: JobDetailUiState, actions: JobDetailActions) {
         }
         val error = state.error
         if (error != null) {
-            Box(Modifier.padding(horizontal = 24.dp)) { ErrorBanner(error.text, error.hint) }
+            Box(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
+                ErrorBanner(error.text, error.hint)
+            }
         }
         val failureSummary = summarizeJobFailures(job.tracks)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 24.dp)) {
@@ -255,9 +438,11 @@ fun JobDetailScreen(state: JobDetailUiState, actions: JobDetailActions) {
 
 @Composable
 private fun JobHeader(job: JobDto, actions: JobDetailActions, pending: Set<String>) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    val shownState = job.displayState
     SurfaceCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StateChip(job.state.label, job.state.tone())
+            StateChip(shownState.label, shownState.tone())
             Spacer(Modifier.width(10.dp))
             Text("${job.counts.published}/${job.counts.total} published", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.weight(1f))
@@ -289,15 +474,51 @@ private fun JobHeader(job: JobDto, actions: JobDetailActions, pending: Set<Strin
             if (job.state == JobState.AwaitingReview) {
                 Button(onClick = actions.onFinishJob, enabled = "job" !in pending) { Text("Finish job") }
             }
+            if (job.hasStuckPending) {
+                Button(onClick = actions.onResume, enabled = "job" !in pending) {
+                    Text("Resume (${job.counts.unfinishedRunnable} pending)")
+                }
+            }
             if (job.counts.failed > 0 && job.state != JobState.Running && job.state != JobState.Queued) {
                 Button(onClick = actions.onRetryFailed, enabled = "job" !in pending) {
                     Text("Retry failed (${job.counts.failed})")
                 }
             }
-            if (job.state == JobState.Completed || job.state == JobState.CompletedWithIssues) {
+            if (shownState == JobState.Completed || shownState == JobState.CompletedWithIssues) {
                 OutlinedButton(onClick = actions.onPlexSync, enabled = "job" !in pending) { Text("Re-run Plex sync") }
             }
+            if (job.canDelete) {
+                OutlinedButton(
+                    onClick = { confirmDelete = true },
+                    enabled = "job" !in pending,
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this job?") },
+            text = {
+                Text("Removes this job from history. Downloaded files in your library are kept.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        actions.onDeleteJob()
+                    },
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

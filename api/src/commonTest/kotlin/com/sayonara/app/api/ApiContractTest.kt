@@ -182,6 +182,8 @@ class ApiContractTest {
             roundTrip(ReviewChoice.Candidate("v")),
             roundTrip(ReviewChoice.Url("https://youtu.be/v")),
             roundTrip(ReviewChoice.Skip),
+            roundTrip(BulkDeleteJobsRequest(ids = listOf("j1"), states = listOf(JobState.Cancelled, JobState.Draft))),
+            roundTrip(BulkDeleteJobsResponse(deletedIds = listOf("j1", "j2"))),
             roundTrip(settings),
             roundTrip(LayoutPreset("id", "Name", "{title}")),
             roundTrip(YtDlpStatus(updating = true, lastResult = YtDlpUpdateResult.Failed("nope"))),
@@ -243,7 +245,8 @@ class ApiContractTest {
         val events = listOf(
             ServerEvent.JobCreated(1, job.toSummary()),
             ServerEvent.JobUpdated(2, job.toSummary()),
-            ServerEvent.TrackUpdated(3, job.id, tracks.first()),
+            ServerEvent.JobDeleted(3, job.id),
+            ServerEvent.TrackUpdated(4, job.id, tracks.first()),
             ServerEvent.TrackProgress(4, job.id, "track-1", 100, 200),
             ServerEvent.ResolveProgress(5, "req-1", 12, "Resolved 12 tracks"),
             ServerEvent.YtDlpStatusChanged(6, YtDlpStatus(version = "1")),
@@ -260,6 +263,7 @@ class ApiContractTest {
     @Test
     fun `event type names match the SSE contract`() {
         assertEquals("jobCreated", ServerEvent.JobCreated(1, job.toSummary()).eventType)
+        assertEquals("jobDeleted", ServerEvent.JobDeleted(1, "j").eventType)
         assertEquals("trackProgress", ServerEvent.TrackProgress(1, "j", "t", 1, 2).eventType)
         assertEquals("ytDlpStatus", ServerEvent.YtDlpStatusChanged(1, YtDlpStatus()).eventType)
         assertEquals("heartbeat", ServerEvent.Heartbeat().eventType)

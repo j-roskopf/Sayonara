@@ -91,4 +91,19 @@ class JobEventReducerTest {
         )
         assertEquals(listOf("job-1"), state.jobs.map { it.id })
     }
+
+    @Test
+    fun `a job deleted event removes the job from both list and details`() {
+        val initialJob = job(emptyList(), state = JobState.Cancelled)
+        val state = reduceJobEvent(
+            JobEventState(
+                jobs = listOf(initialJob.toSummary()),
+                details = mapOf(initialJob.id to initialJob),
+                lastUpdated = initialJob.updatedAt,
+            ),
+            ServerEvent.JobDeleted(5, initialJob.id),
+        )
+        assertEquals(emptyList(), state.jobs)
+        assertEquals(emptyMap(), state.details)
+    }
 }

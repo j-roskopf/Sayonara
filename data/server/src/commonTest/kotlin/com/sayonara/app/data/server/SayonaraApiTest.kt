@@ -1,6 +1,7 @@
 package com.sayonara.app.data.server
 
 import com.sayonara.app.api.AudioQuality
+import com.sayonara.app.api.BulkDeleteJobsRequest
 import com.sayonara.app.api.CreateJobRequest
 import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
@@ -164,5 +165,22 @@ class SayonaraApiTest {
         resolveApi.getJob("job-1")
         val getJobTimeout = requests.last().getCapabilityOrNull(HttpTimeoutCapability)
         assertEquals(30_000L, getJobTimeout?.requestTimeoutMillis)
+    }
+
+    @Test
+    fun `resumeJob and bulkDeleteJobs hit the right endpoints`() = runTest {
+        api(jobJson).resumeJob("job-1")
+        assertEquals(HttpMethod.Post, requests.last().method)
+        assertEquals("https://server.test/api/jobs/job-1/resume", requests.last().url.toString())
+
+        val result = api("""{"deletedIds":["job-1","job-2"]}""").bulkDeleteJobs(
+            BulkDeleteJobsRequest(ids = listOf("job-1", "job-2"), states = listOf(JobState.Cancelled)),
+        )
+        assertEquals(listOf("job-1", "job-2"), result.deletedIds)
+        assertEquals(HttpMethod.Post, requests.last().method)
+        assertEquals("https://server.test/api/jobs/bulk-delete", requests.last().url.toString())
+        val body = bodyText(requests.last())
+        assertTrue(body.contains("job-1"))
+        assertTrue(body.contains("cancelled"))
     }
 }

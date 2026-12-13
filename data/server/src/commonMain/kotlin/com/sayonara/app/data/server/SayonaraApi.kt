@@ -2,6 +2,8 @@ package com.sayonara.app.data.server
 
 import com.sayonara.app.api.ApiError
 import com.sayonara.app.api.ApiRoutes
+import com.sayonara.app.api.BulkDeleteJobsRequest
+import com.sayonara.app.api.BulkDeleteJobsResponse
 import com.sayonara.app.api.CheckReport
 import com.sayonara.app.api.CreateJobRequest
 import com.sayonara.app.api.CsvUpload
@@ -130,6 +132,8 @@ class SayonaraApi(
 
     suspend fun retryFailed(jobId: String): JobDto = postEmpty(ApiRoutes.retryFailed(jobId))
 
+    suspend fun resumeJob(jobId: String): JobDto = postEmpty(ApiRoutes.resumeJob(jobId))
+
     suspend fun finishJob(jobId: String): JobDto = postEmpty(ApiRoutes.finishJob(jobId))
 
     suspend fun plexSync(jobId: String): JobDto {
@@ -142,6 +146,14 @@ class SayonaraApi(
     suspend fun deleteJob(jobId: String) {
         val response = client.delete(base() + ApiRoutes.job(jobId))
         expectNoContent(response)
+    }
+
+    suspend fun bulkDeleteJobs(request: BulkDeleteJobsRequest): BulkDeleteJobsResponse {
+        val response = client.post(base() + ApiRoutes.JobsBulkDelete) {
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }
+        return decode(response)
     }
 
     suspend fun review(jobId: String, trackId: String, choice: ReviewChoice): com.sayonara.app.api.JobTrackDto {

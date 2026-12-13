@@ -1,15 +1,18 @@
 package com.sayonara.app.backend
 
+import com.sayonara.app.api.BulkDeleteJobsResponse
 import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
 import com.sayonara.app.api.SayonaraJson
 import com.sayonara.app.api.SkipReason
 import com.sayonara.app.api.SourceInput
 import com.sayonara.app.api.TrackState
+import com.sayonara.app.backend.jobs.StoredTrack
 import com.sayonara.app.backend.testing.FakeYtDlp
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -324,5 +327,135 @@ class JobIntegrationTest {
             val value = Files.readString(maxConcurrency).trim().toInt()
             assertTrue(value in 1..2, "concurrency was $value (expected at most 2)")
         }
+    }
+
+    @Test
+    fun `retrying remaining failed tracks while earlier retried tracks are running completes all tracks`() = testApplication {
+        val env = testEnvWithMock(Files.createTempDirectory("sayonara-retry-race-test"))
+        env.fake.mode("slow")
+        application { sayonaraModule(env.services) }
+
+        val resolve = client.post("/api/jobs/resolve") {
+            header(HttpHeaders.Authorization, "Bearer test-token")
+            contentType(ContentType.Application.Json)
+            setBody("""{"source":{"type":"text","value":"https://open.spotify.com/album/album1"},"template":"{artist}/{album}/{track:02} - {title}"}""")
+        }
+        val draft = json.decodeFromString(JobDto.serializer(), resolve.bodyAsText())
+        // Simulate a job that previously failed all 5 tracks.
+        env.services.jobStore.listRawTracks(draft.id).forEach { stored ->
+            env.services.jobStore.updateTrack(
+                draft.id,
+                stored.copy(
+                    dto = stored.dto.copy(
+                        state = TrackState.Failed("internal", "Permission denied", null),
+                    ),
+                ),
+            )
+        }
+        env.services.jobStore.setState(draft.id, JobState.CompletedWithIssues)
+
+        // Retry track 1 first so the job transitions to Running with only track 1 in the first batch.
+        val firstTrackId = draft.tracks.first().id
+        val retryOne = client.post("/api/jobs/${draft.id}/tracks/$firstTrackId/retry") {
+            header(HttpHeaders.Authorization, "Bearer test-token")
+        }
+        assertEquals(HttpStatusCode.OK, retryOne.status, retryOne.bodyAsText())
+
+        // Wait until the job is actively Running, then retry all remaining failed tracks mid-run.
+        val runningDeadline = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < runningDeadline) {
+            val current = env.services.jobStore.get(draft.id)!!
+            if (current.state == JobState.Running) break
+            delay(50)
+        }
+        env.fake.mode("ok")
+        val retryRest = client.post("/api/jobs/${draft.id}/retry-failed") {
+            header(HttpHeaders.Authorization, "Bearer test-token")
+        }
+        assertEquals(HttpStatusCode.OK, retryRest.status, retryRest.bodyAsText())
+
+        val done = waitForTerminal(env, draft.id)
+        assertEquals(JobState.Completed, done.state)
+        assertEquals(5, done.counts.published)
+        assertEquals(0, done.counts.pending)
+        assertEquals(0, done.counts.failed)
+    }
+
+    @Test
+    fun `resume endpoint restarts stuck pending tracks and reaches completed`() = testApplication {
+        val env = testEnvWithMock(Files.createTempDirectory("sayonara-resume-test"))
+        application { sayonaraModule(env.services) }
+
+        val resolve = client.post("/api/jobs/resolve") {
+            header(HttpHeaders.Authorization, "Bearer test-token")
+            contentType(ContentType.Application.Json)
+            setBody("""{"source":{"type":"text","value":"https://open.spotify.com/album/album1"},"template":"{artist}/{album}/{track:02} - {title}"}""")
+        }
+        val draft = json.decodeFromString(JobDto.serializer(), resolve.bodyAsText())
+        val raw = env.services.jobStore.listRawTracks(draft.id)
+        // Simulate 2 tracks already published and 3 stuck in Pending on a Completed job.
+        raw.forEachIndexed { index, stored ->
+            val state = if (index < 2) {
+                TrackState.Published(stored.dto.plannedPath)
+            } else {
+                TrackState.Pending
+            }
+            env.services.jobStore.updateTrack(draft.id, StoredTrack(stored.dto.copy(state = state), 0))
+        }
+        env.services.jobStore.setState(draft.id, JobState.Completed)
+
+        val resumed = client.post("/api/jobs/${draft.id}/resume") {
+            header(HttpHeaders.Authorization, "Bearer test-token")
+        }
+        assertEquals(HttpStatusCode.OK, resumed.status, resumed.bodyAsText())
+
+        val done = waitForTerminal(env, draft.id)
+        assertEquals(JobState.Completed, done.state)
+        assertEquals(5, done.counts.published)
+        assertEquals(0, done.counts.pending)
+    }
+
+    @Test
+    fun `draft, cancelled, and completed jobs can be deleted singly and in bulk`() = testApplication {
+        val env = testEnvWithMock(Files.createTempDirectory("sayonara-delete-jobs-test"))
+        application { sayonaraModule(env.services) }
+
+        suspend fun createDraft(): JobDto {
+            val response = client.post("/api/jobs/resolve") {
+                header(HttpHeaders.Authorization, "Bearer test-token")
+                contentType(ContentType.Application.Json)
+                setBody("""{"source":{"type":"text","value":"https://open.spotify.com/album/album1"},"template":"{artist}/{album}/{track:02} - {title}"}""")
+            }
+            return json.decodeFromString(JobDto.serializer(), response.bodyAsText())
+        }
+
+        val singleDraft = createDraft()
+        val bulkDraft = createDraft()
+        val bulkCancelled = createDraft().also { env.services.jobStore.setState(it.id, JobState.Cancelled) }
+        val bulkCompleted = createDraft().also { env.services.jobStore.setState(it.id, JobState.Completed) }
+        val keepQueued = createDraft().also { env.services.jobStore.setState(it.id, JobState.Queued) }
+
+        // Single delete works on Draft jobs.
+        val deletedDraft = client.delete("/api/jobs/${singleDraft.id}") {
+            header(HttpHeaders.Authorization, "Bearer test-token")
+        }
+        assertEquals(HttpStatusCode.NoContent, deletedDraft.status)
+        assertEquals(null, env.services.jobStore.get(singleDraft.id))
+
+        // Bulk delete by IDs removes Draft/Cancelled/Completed and safely skips Queued.
+        val bulk = client.post("/api/jobs/bulk-delete") {
+            header(HttpHeaders.Authorization, "Bearer test-token")
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"ids":["${bulkDraft.id}","${bulkCancelled.id}","${bulkCompleted.id}","${keepQueued.id}"]}""",
+            )
+        }
+        assertEquals(HttpStatusCode.OK, bulk.status, bulk.bodyAsText())
+        val payload = json.decodeFromString(BulkDeleteJobsResponse.serializer(), bulk.bodyAsText())
+        assertEquals(setOf(bulkDraft.id, bulkCancelled.id, bulkCompleted.id), payload.deletedIds.toSet())
+        assertEquals(null, env.services.jobStore.get(bulkDraft.id))
+        assertEquals(null, env.services.jobStore.get(bulkCancelled.id))
+        assertEquals(null, env.services.jobStore.get(bulkCompleted.id))
+        assertTrue(env.services.jobStore.get(keepQueued.id) != null)
     }
 }

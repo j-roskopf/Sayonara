@@ -9,10 +9,13 @@ import com.sayonara.app.api.AudioQuality
 import com.sayonara.app.api.DuplicateStatus
 import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
+import com.sayonara.app.api.JobSummaryDto
 import com.sayonara.app.api.JobTrackDto
 import com.sayonara.app.api.PlexJobStatus
+import com.sayonara.app.api.PublishedTrackDto
 import com.sayonara.app.api.SourceKind
 import com.sayonara.app.api.SourceSummary
+import com.sayonara.app.api.TrackCounts
 import com.sayonara.app.api.TrackMetadataDto
 import com.sayonara.app.api.TrackState
 import com.sayonara.app.domain.ThemePreference
@@ -20,6 +23,12 @@ import com.sayonara.app.domain.toTrackCounts
 import com.sayonara.app.feature.jobs.JobDetailActions
 import com.sayonara.app.feature.jobs.JobDetailScreen
 import com.sayonara.app.feature.jobs.JobDetailUiState
+import com.sayonara.app.feature.jobs.JobsListActions
+import com.sayonara.app.feature.jobs.JobsListScreen
+import com.sayonara.app.feature.jobs.JobsListUiState
+import com.sayonara.app.feature.library.DownloadedActions
+import com.sayonara.app.feature.library.DownloadedScreen
+import com.sayonara.app.feature.library.LibraryUiState
 import com.sayonara.app.feature.newjob.NewJobActions
 import com.sayonara.app.feature.newjob.NewJobScreen
 import com.sayonara.app.feature.newjob.NewJobUiState
@@ -102,6 +111,178 @@ class SayonaraAndroidScreenshotTest {
     @Test
     fun jobDetailFailedDark() = capture("android-job-detail-failed-dark", ThemePreference.Dark) {
         JobDetailScreen(failedJobState(), jobDetailActions())
+    }
+
+    @Test
+    fun downloadedMobileDark() = capture("android-downloaded-dark", ThemePreference.Dark) {
+        DownloadedScreen(downloadedMobileState(), downloadedActions())
+    }
+
+    @Test
+    fun downloadedMobileLight() = capture("android-downloaded-light", ThemePreference.Light) {
+        DownloadedScreen(downloadedMobileState(), downloadedActions())
+    }
+
+    @Test
+    fun jobsListMobileDark() = capture("android-jobs-dark", ThemePreference.Dark) {
+        JobsListScreen(jobsMobileState(), jobsListActions())
+    }
+
+    @Test
+    fun jobDetailStuckPendingDark() = capture("android-job-detail-stuck-pending-dark", ThemePreference.Dark) {
+        JobDetailScreen(stuckPendingJobState(), jobDetailActions())
+    }
+
+    private fun downloadedMobileState() = LibraryUiState(
+        tracks = listOf(
+            PublishedTrackDto(
+                id = "p1",
+                relativePath = "Zach Bryan/Young Manhood and Other Donatable Organs/01 - Plainsman.mp3",
+                title = "Plainsman (feat. Turnpike Troubadours)",
+                artists = "Zach Bryan; Turnpike Troubadours",
+                album = "Young Manhood and Other Donatable Organs",
+                jobId = "job-1",
+                template = "{artist}/{album}/{track:02} - {title}",
+                quality = AudioQuality.V0,
+                sizeBytes = 7_444_890,
+                publishedAt = "2026-12-13T15:30:00Z",
+            ),
+            PublishedTrackDto(
+                id = "p2",
+                relativePath = "Zach Bryan/Young Manhood and Other Donatable Organs/02 - Is The Bluebonnet Still Growing.mp3",
+                title = "Is The Bluebonnet Still Growing",
+                artists = "Zach Bryan",
+                album = "Young Manhood and Other Donatable Organs",
+                jobId = "job-1",
+                template = "{artist}/{album}/{track:02} - {title}",
+                quality = AudioQuality.V0,
+                sizeBytes = 5_976_883,
+                publishedAt = "2026-12-13T15:31:00Z",
+            ),
+            PublishedTrackDto(
+                id = "p3",
+                relativePath = "Zach Bryan/Young Manhood and Other Donatable Organs/03 - You'll Get By.mp3",
+                title = "You'll Get By",
+                artists = "Zach Bryan",
+                album = "Young Manhood and Other Donatable Organs",
+                jobId = "job-1",
+                template = "{artist}/{album}/{track:02} - {title}",
+                quality = AudioQuality.V0,
+                sizeBytes = 7_969_177,
+                publishedAt = "2026-12-13T15:32:00Z",
+            ),
+        ),
+        loading = false,
+    )
+
+    private fun downloadedActions() = DownloadedActions(
+        onQueryChange = {},
+        onSearch = {},
+        onRedownload = {},
+        onDelete = {},
+        onOpenJob = {},
+    )
+
+    private fun jobsMobileState() = JobsListUiState(
+        jobs = listOf(
+            JobSummaryDto(
+                id = "job-stuck",
+                state = JobState.Completed,
+                source = SourceSummary(
+                    SourceKind.YouTubeMusicPlaylist,
+                    "Young Manhood and Other Donatable Organs",
+                    "Young Manhood and Other Donatable Organs",
+                    "https://music.youtube.com/playlist?list=test",
+                ),
+                quality = AudioQuality.V0,
+                counts = TrackCounts(total = 8, published = 3, pending = 5),
+                plex = PlexJobStatus.NotConfigured,
+                createdAt = "2026-12-13T15:20:00Z",
+                updatedAt = "2026-12-13T15:35:00Z",
+            ),
+            JobSummaryDto(
+                id = "job-draft",
+                state = JobState.Draft,
+                source = SourceSummary(SourceKind.SpotifyAlbum, "Unstarted Album", null, "input"),
+                quality = AudioQuality.V0,
+                counts = TrackCounts(total = 10, pending = 10),
+                plex = PlexJobStatus.NotConfigured,
+                createdAt = "2026-12-13T14:00:00Z",
+                updatedAt = "2026-12-13T14:00:00Z",
+            ),
+            JobSummaryDto(
+                id = "job-cancelled",
+                state = JobState.Cancelled,
+                source = SourceSummary(SourceKind.SpotifyPlaylist, "Cancelled Mix", null, "input"),
+                quality = AudioQuality.Cbr320,
+                counts = TrackCounts(total = 6, cancelled = 6),
+                plex = PlexJobStatus.NotConfigured,
+                createdAt = "2026-12-12T18:00:00Z",
+                updatedAt = "2026-12-12T18:01:00Z",
+            ),
+            JobSummaryDto(
+                id = "job-done",
+                state = JobState.Completed,
+                source = SourceSummary(SourceKind.ListenBrainzWeekly, "Weekly Jams", null, "input"),
+                quality = AudioQuality.V0,
+                counts = TrackCounts(total = 12, published = 12),
+                plex = PlexJobStatus.Done,
+                createdAt = "2026-12-11T09:00:00Z",
+                updatedAt = "2026-12-11T09:15:00Z",
+            ),
+        ),
+    )
+
+    private fun jobsListActions() = JobsListActions(
+        onOpen = {},
+        onFilter = {},
+        onRefresh = {},
+        onCancel = {},
+        onRetryFailed = {},
+        onDelete = {},
+        onResume = {},
+        onDeleteMany = {},
+    )
+
+    private fun stuckPendingJobState(): JobDetailUiState {
+        val tracks = (0 until 8).map { index ->
+            JobTrackDto(
+                id = "t-$index",
+                index = index,
+                selected = true,
+                metadata = TrackMetadataDto(
+                    title = "Track ${index + 1}",
+                    artists = "Zach Bryan",
+                    album = "Young Manhood and Other Donatable Organs",
+                ),
+                plannedPath = "Zach Bryan/Young Manhood and Other Donatable Organs/0${index + 1} - Track ${index + 1}.mp3",
+                state = if (index < 3) {
+                    TrackState.Published("Zach Bryan/Young Manhood and Other Donatable Organs/0${index + 1} - Track ${index + 1}.mp3")
+                } else {
+                    TrackState.Pending
+                },
+            )
+        }
+        return JobDetailUiState(
+            job = JobDto(
+                id = "job-stuck",
+                state = JobState.Completed,
+                source = SourceSummary(
+                    SourceKind.YouTubeMusicPlaylist,
+                    "Young Manhood and Other Donatable Organs",
+                    "Young Manhood and Other Donatable Organs",
+                    "https://music.youtube.com/playlist?list=test",
+                ),
+                template = "{artist}/{album}/{track:02} - {title}",
+                quality = AudioQuality.V0,
+                counts = tracks.toTrackCounts(),
+                plex = PlexJobStatus.NotConfigured,
+                createdAt = "2026-12-13T15:20:00Z",
+                updatedAt = "2026-12-13T15:35:00Z",
+                tracks = tracks,
+            ),
+            loading = false,
+        )
     }
 
     private fun failedJobState(): JobDetailUiState {
