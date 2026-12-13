@@ -48,22 +48,39 @@ class ServerInfoProvider(
         }
     }.getOrDefault(false)
 
-    fun checkOwnership(): List<String> = runCatching {
+    fun checkOwnership(): List<String> {
         val probe = config.libraryDir.resolve(".sayonara-owner-probe")
-        Files.writeString(probe, "sayonara")
-        try {
-            val owner = ownerUid(probe)
-            val runningUid = processUid()
-            if (owner != null && runningUid != null && owner != runningUid) {
-                listOf(
-                    "The library probe file is owned by uid $owner but the server runs as uid $runningUid. " +
-                        "Check PUID/PGID and the volume permissions.",
-                )
-            } else {
-                emptyList()
+        return try {
+            Files.writeString(probe, "sayonara")
+            try {
+                val owner = ownerUid(probe)
+                val runningUid = processUid()
+                if (owner != null && runningUid != null && owner != runningUid) {
+                    listOf(
+                        "The library probe file is owned by uid $owner but the server runs as uid $runningUid. " +
+                            "Check PUID/PGID and the volume permissions.",
+                    )
+                } else {
+                    emptyList()
+                }
+            } finally {
+                runCatching { Files.deleteIfExists(probe) }
             }
-        } finally {
-            Files.deleteIfExists(probe)
+        } catch (error: java.nio.file.AccessDeniedException) {
+            listOf(
+                "Permission denied writing to library directory ${config.libraryDir}. " +
+                    "Check PUID/PGID and volume permissions or ACLs.",
+            )
+        } catch (error: java.io.IOException) {
+            val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+            listOf(
+                "Cannot write to library directory ${config.libraryDir} ($detail). " +
+                    "Check mount permissions and disk space.",
+            )
+        } catch (error: Exception) {
+            // Ownership checks are advisory; never let one break the server-info response.
+            val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+            listOf("Cannot inspect library directory ${config.libraryDir} ($detail).")
         }
-    }.getOrDefault(emptyList())
+    }
 }

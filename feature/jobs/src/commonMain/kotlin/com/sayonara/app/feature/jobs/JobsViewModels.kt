@@ -2,9 +2,11 @@ package com.sayonara.app.feature.jobs
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sayonara.app.api.ApiErrorCodes
 import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
 import com.sayonara.app.api.JobSummaryDto
+import com.sayonara.app.api.JobTrackDto
 import com.sayonara.app.api.ReviewChoice
 import com.sayonara.app.api.TrackState
 import com.sayonara.app.data.server.JobsRepository
@@ -128,6 +130,10 @@ class JobDetailViewModel(
         jobs.rematch(jobId, trackId)
         runCatching { jobs.loadJob(jobId) }
     }
+    fun retryFailed() = jobAction {
+        jobs.retryFailed(jobId)
+        runCatching { jobs.loadJob(jobId) }
+    }
     fun cancel() = jobAction { jobs.cancel(jobId) }
     fun finish() = jobAction { jobs.finish(jobId) }
     fun plexSync() = jobAction { jobs.plexSync(jobId) }
@@ -176,3 +182,76 @@ val TrackState.label: String
         is TrackState.Failed -> "Failed"
         TrackState.Cancelled -> "Cancelled"
     }
+
+data class FormattedTrackFailure(
+    val category: String,
+    val message: String,
+    val hint: String?,
+)
+
+fun formatTrackFailure(state: TrackState.Failed): FormattedTrackFailure {
+    val rawMessage = state.message.trim()
+    val rawHint = state.hint?.trim()?.takeIf { it.isNotEmpty() }
+
+    // Older server builds logged raw Java AccessDeniedException messages, which contain only a path.
+    val looksLikeBarePath = state.code == ApiErrorCodes.Internal &&
+        rawHint == null &&
+        rawMessage.startsWith("/") &&
+        !rawMessage.contains(':')
+
+    if (looksLikeBarePath) {
+        return FormattedTrackFailure(
+            category = "Permission error",
+            message = "Could not write to $rawMessage.",
+            hint = "Check the server's PUID/PGID and folder permissions or ACLs on the music share.",
+        )
+    }
+
+    val category = when {
+        rawMessage.startsWith("Permission denied", ignoreCase = true) -> "Permission error"
+        rawMessage.startsWith("Filesystem error", ignoreCase = true) ||
+            rawMessage.startsWith("The destination filesystem is read-only", ignoreCase = true) ||
+            rawMessage.startsWith("Path not found:", ignoreCase = true) ||
+            rawMessage.startsWith("A conflicting file", ignoreCase = true) -> "Storage error"
+        state.code == ApiErrorCodes.YtDlpError || state.code in YtDlpFailureCodes -> "Download error"
+        state.code == ApiErrorCodes.Internal -> "Server error"
+        else -> "Failed (${state.code})"
+    }
+    return FormattedTrackFailure(
+        category = category,
+        message = rawMessage.ifEmpty { "Track failed." },
+        hint = rawHint,
+    )
+}
+
+fun summarizeJobFailures(tracks: List<JobTrackDto>): FormattedTrackFailure? {
+    val failures = tracks.mapNotNull { it.state as? TrackState.Failed }.map(::formatTrackFailure)
+    if (failures.size < 2) return null
+    val first = failures.first()
+    return when {
+        failures.all { it == first } -> FormattedTrackFailure(
+            category = first.category,
+            message = "${failures.size} tracks failed: ${first.message}",
+            hint = first.hint,
+        )
+        failures.all { it.category == first.category && it.hint == first.hint } -> FormattedTrackFailure(
+            category = first.category,
+            message = "${failures.size} tracks failed (${first.category.lowercase()}). See each track below for details.",
+            hint = first.hint,
+        )
+        else -> FormattedTrackFailure(
+            category = "Multiple errors",
+            message = "${failures.size} tracks failed. See each track below for details.",
+            hint = null,
+        )
+    }
+}
+
+private val YtDlpFailureCodes = setOf(
+    "SignInRequired",
+    "Forbidden403",
+    "Unavailable",
+    "RateLimited",
+    "Timeout",
+    "Unknown",
+)

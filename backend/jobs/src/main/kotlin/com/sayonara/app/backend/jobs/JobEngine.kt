@@ -614,7 +614,9 @@ class JobEngine(
                 )
                 return
             } catch (error: Throwable) {
-                failTrack(jobId, stored, ApiErrorCodes.Internal, error.message ?: "Track failed.", null)
+                val failure = describeTrackFailure(error)
+                jobLog.warn("Track {} in job {} failed: {}", stored.dto.id, jobId, failure.message, error)
+                failTrack(jobId, stored, failure.code, failure.message, failure.hint)
                 return
             }
         }
@@ -869,5 +871,87 @@ class JobEngine(
         is DuplicateStatus.ExistsAtPath -> path
         is DuplicateStatus.PreviouslyPublished -> path
         DuplicateStatus.None -> null
+    }
+}
+
+internal data class TrackFailure(
+    val code: String,
+    val message: String,
+    val hint: String?,
+)
+
+internal fun describeTrackFailure(error: Throwable): TrackFailure = when (error) {
+    is YtDlpException -> TrackFailure(
+        code = ApiErrorCodes.YtDlpError,
+        message = "${error.kind.name}: ${error.message}",
+        hint = error.hint,
+    )
+    is java.nio.file.AccessDeniedException -> {
+        val path = error.file?.takeIf { it.isNotBlank() } ?: error.message?.takeIf { it.isNotBlank() }
+        TrackFailure(
+            code = ApiErrorCodes.Internal,
+            message = if (path != null) {
+                "Permission denied writing to $path."
+            } else {
+                "Permission denied writing to the music library."
+            },
+            hint = "Check the server's PUID/PGID and folder permissions or ACLs on the music share.",
+        )
+    }
+    is java.nio.file.ReadOnlyFileSystemException -> TrackFailure(
+        code = ApiErrorCodes.Internal,
+        message = "The destination filesystem is read-only.",
+        hint = "Check that the music volume is not mounted read-only.",
+    )
+    is java.nio.file.NoSuchFileException -> {
+        val path = error.file?.takeIf { it.isNotBlank() } ?: error.message?.takeIf { it.isNotBlank() }
+        TrackFailure(
+            code = ApiErrorCodes.Internal,
+            message = if (path != null) "Path not found: $path." else "A required file or folder was not found.",
+            hint = "Check that the library and staging directories are mounted and accessible.",
+        )
+    }
+    is java.nio.file.FileAlreadyExistsException -> {
+        val path = error.file?.takeIf { it.isNotBlank() } ?: error.message?.takeIf { it.isNotBlank() }
+        TrackFailure(
+            code = ApiErrorCodes.Internal,
+            message = if (path != null) {
+                "A conflicting file or folder already exists at $path."
+            } else {
+                "A conflicting file already exists at the destination."
+            },
+            hint = "Check the destination folder in your library and remove or rename the conflicting entry.",
+        )
+    }
+    is java.nio.file.FileSystemException -> {
+        val reason = error.reason?.takeIf { it.isNotBlank() }
+        val path = error.file?.takeIf { it.isNotBlank() }
+        val detail = listOfNotNull(reason, path).joinToString(" — ")
+        TrackFailure(
+            code = ApiErrorCodes.Internal,
+            message = if (detail.isNotEmpty()) {
+                "Filesystem error: $detail"
+            } else {
+                "Filesystem error (${error.javaClass.simpleName})."
+            },
+            hint = "Check disk space, mount health, and folder permissions on the server.",
+        )
+    }
+    is java.io.IOException -> {
+        val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+        TrackFailure(
+            code = ApiErrorCodes.Internal,
+            message = "I/O error: $detail",
+            hint = "Check server storage and network connectivity, then retry.",
+        )
+    }
+    else -> {
+        val detail = error.message?.takeIf { it.isNotBlank() }
+        val type = error.javaClass.simpleName.takeIf { it.isNotBlank() } ?: "Error"
+        TrackFailure(
+            code = ApiErrorCodes.Internal,
+            message = if (detail != null) "$type: $detail" else "$type: Track failed.",
+            hint = null,
+        )
     }
 }

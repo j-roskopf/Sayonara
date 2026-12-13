@@ -248,6 +248,15 @@ class BackendCoreTest {
             processGid = { 568 },
         )
         assertFalse(healthy.serverInfo().warnings.any { it.contains("owned by uid") })
+
+        val unwritable = ServerInfoProvider(
+            config = config.copy(libraryDir = root.resolve("missing-library")),
+            ytDlpStatus = { com.sayonara.app.api.YtDlpStatus(version = "1") },
+            ownerUid = { 568 },
+            processUid = { 568 },
+            processGid = { 568 },
+        )
+        assertTrue(unwritable.serverInfo().warnings.any { it.contains("Cannot write to library directory") })
     }
 
     @Test

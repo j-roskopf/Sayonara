@@ -82,24 +82,30 @@ class ServerEventStream(
                 client.sse(
                     urlString = url,
                     request = {
-                        // SSE is intentionally long-lived. The client-wide 30 s request timeout
-                        // would otherwise tear down an idle stream and flap "Reconnecting".
+                        // SSE is intentionally long-lived, so disable the whole-request timeout.
+                        // The server sends a heartbeat every 15 s, so a 60 s socket timeout keeps
+                        // healthy idle streams alive while still recovering dead mobile sockets.
                         timeout {
                             requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
-                            socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                            socketTimeoutMillis = 60_000L
                         }
                     },
                 ) {
+                    failures = 0
+                    pollingJob?.cancel()
+                    pollingJob = null
+                    _connection.value = ConnectionState.Connected
                     incoming.collect { event ->
-                        val data = event.data ?: return@collect
-                        val parsed = runCatching {
-                            SayonaraJson.decodeFromString(ServerEvent.serializer(), data)
-                        }.getOrNull() ?: return@collect
-                        if (parsed.seq > lastSeq) lastSeq = parsed.seq
                         failures = 0
                         pollingJob?.cancel()
                         pollingJob = null
                         _connection.value = ConnectionState.Connected
+                        val data = event.data ?: return@collect
+                        if (event.event == "heartbeat") return@collect
+                        val parsed = runCatching {
+                            SayonaraJson.decodeFromString(ServerEvent.serializer(), data)
+                        }.getOrNull() ?: return@collect
+                        if (parsed.seq > lastSeq) lastSeq = parsed.seq
                         _events.emit(parsed)
                     }
                 }

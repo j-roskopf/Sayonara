@@ -5,6 +5,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -143,7 +145,8 @@ private fun JobRow(job: JobSummaryDto, actions: JobsListActions) {
             )
             Text(
                 "${job.createdAt.take(16).replace('T', ' ')} · ${job.counts.published}/${job.counts.total} published" +
-                    if (job.counts.needsReview > 0) " · ${job.counts.needsReview} to review" else "",
+                    (if (job.counts.needsReview > 0) " · ${job.counts.needsReview} to review" else "") +
+                    (if (job.counts.failed > 0) " · ${job.counts.failed} failed" else ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -177,6 +180,7 @@ data class JobDetailActions(
     val onFinishJob: () -> Unit,
     val onPlexSync: () -> Unit,
     val onBack: () -> Unit,
+    val onRetryFailed: () -> Unit = {},
 )
 
 @Composable
@@ -193,6 +197,7 @@ fun JobDetailRoute(viewModel: JobDetailViewModel, onBack: () -> Unit) {
             onFinishJob = viewModel::finish,
             onPlexSync = viewModel::plexSync,
             onBack = onBack,
+            onRetryFailed = viewModel::retryFailed,
         )
     }
     JobDetailScreen(state, actions)
@@ -217,8 +222,15 @@ fun JobDetailScreen(state: JobDetailUiState, actions: JobDetailActions) {
         if (error != null) {
             Box(Modifier.padding(horizontal = 24.dp)) { ErrorBanner(error.text, error.hint) }
         }
+        val failureSummary = summarizeJobFailures(job.tracks)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 24.dp)) {
             item { JobHeader(job, actions, state.pendingActions) }
+            if (failureSummary != null) {
+                item {
+                    Spacer(Modifier.height(12.dp))
+                    ErrorBanner(failureSummary.message, failureSummary.hint)
+                }
+            }
             val reviewTracks = job.tracks.filter { it.state is TrackState.NeedsReview }
             if (reviewTracks.isNotEmpty()) {
                 item { SectionTitle("Needs review (${reviewTracks.size})") }
@@ -228,7 +240,12 @@ fun JobDetailScreen(state: JobDetailUiState, actions: JobDetailActions) {
             }
             item { SectionTitle("Tracks") }
             items(job.tracks, key = { it.id }) { track ->
-                TrackRow(track, state.pendingActions, actions)
+                TrackRow(
+                    track = track,
+                    pending = state.pendingActions,
+                    actions = actions,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 HorizontalDivider()
             }
             item { Spacer(Modifier.height(24.dp)) }
@@ -262,12 +279,20 @@ private fun JobHeader(job: JobDto, actions: JobDetailActions, pending: Set<Strin
             report.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (!job.state.isTerminal) {
                 OutlinedButton(onClick = actions.onCancelJob, enabled = "job" !in pending) { Text("Cancel job") }
             }
             if (job.state == JobState.AwaitingReview) {
                 Button(onClick = actions.onFinishJob, enabled = "job" !in pending) { Text("Finish job") }
+            }
+            if (job.counts.failed > 0 && job.state != JobState.Running && job.state != JobState.Queued) {
+                Button(onClick = actions.onRetryFailed, enabled = "job" !in pending) {
+                    Text("Retry failed (${job.counts.failed})")
+                }
             }
             if (job.state == JobState.Completed || job.state == JobState.CompletedWithIssues) {
                 OutlinedButton(onClick = actions.onPlexSync, enabled = "job" !in pending) { Text("Re-run Plex sync") }
@@ -356,54 +381,131 @@ private fun CandidateRow(index: Int, candidate: CandidateDto, onUse: () -> Unit)
 }
 
 @Composable
-private fun TrackRow(track: JobTrackDto, pending: Set<String>, actions: JobDetailActions) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            (track.index + 1).toString().padStart(2, '0'),
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            modifier = Modifier.width(30.dp),
-        )
-        Column(Modifier.weight(1f)) {
-            Text(track.metadata.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun TrackRow(
+    track: JobTrackDto,
+    pending: Set<String>,
+    actions: JobDetailActions,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                track.metadata.artists,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                (track.index + 1).toString().padStart(2, '0'),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                modifier = Modifier.width(30.dp),
             )
-            when (val state = track.state) {
-                is TrackState.Downloading -> {
-                    val total = state.totalBytes
-                    if (total != null && total > 0) {
-                        LinearProgressIndicator(
-                            progress = { (state.bytes.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        )
-                        Text(
-                            "${state.bytes / 1024 / 1024} / ${total / 1024 / 1024} MB",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-                is TrackState.Published -> MonospacePath(state.relativePath)
-                is TrackState.Skipped -> {
-                    Text(state.reason.name.lowercase(), style = MaterialTheme.typography.bodySmall)
-                    state.existingPath?.let { MonospacePath(it) }
-                }
-                is TrackState.Failed -> Text(
-                    state.message + (state.hint?.let { " — $it" } ?: ""),
+            Column(Modifier.weight(1f)) {
+                Text(track.metadata.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    track.metadata.artists,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                else -> Unit
+                when (val state = track.state) {
+                    is TrackState.Downloading -> {
+                        val total = state.totalBytes
+                        if (total != null && total > 0) {
+                            LinearProgressIndicator(
+                                progress = { (state.bytes.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            )
+                            Text(
+                                "${state.bytes / 1024 / 1024} / ${total / 1024 / 1024} MB",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    is TrackState.Published -> MonospacePath(state.relativePath)
+                    is TrackState.Skipped -> {
+                        Text(state.reason.name.lowercase(), style = MaterialTheme.typography.bodySmall)
+                        state.existingPath?.let { MonospacePath(it) }
+                    }
+                    else -> Unit
+                }
+                track.warnings.firstOrNull()?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            track.warnings.firstOrNull()?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Spacer(Modifier.width(8.dp))
+            StateChip(track.state.label, track.state.tone())
         }
-        StateChip(track.state.label, track.state.tone())
-        if (track.state is TrackState.Failed) {
-            TextButton(onClick = { actions.onRetryTrack(track.id) }, enabled = track.id !in pending) { Text("Retry") }
-            TextButton(onClick = { actions.onRematch(track.id) }, enabled = track.id !in pending) { Text("Re-match") }
+        val failed = track.state as? TrackState.Failed
+        if (failed != null) {
+            TrackFailureCallout(
+                state = failed,
+                actionsEnabled = track.id !in pending,
+                onRetry = { actions.onRetryTrack(track.id) },
+                onRematch = { actions.onRematch(track.id) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackFailureCallout(
+    state: TrackState.Failed,
+    actionsEnabled: Boolean,
+    onRetry: () -> Unit,
+    onRematch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val failure = formatTrackFailure(state)
+    Surface(
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = failure.category,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                text = failure.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (failure.hint != null) {
+                Text(
+                    text = failure.hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                modifier = Modifier.padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onRetry,
+                    enabled = actionsEnabled,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text("Retry")
+                }
+                TextButton(
+                    onClick = onRematch,
+                    enabled = actionsEnabled,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text("Re-match")
+                }
+            }
         }
     }
 }
