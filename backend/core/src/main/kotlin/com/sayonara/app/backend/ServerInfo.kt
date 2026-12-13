@@ -35,9 +35,17 @@ class ServerInfoProvider(
     }
 
     fun sameFilesystem(): Boolean = runCatching {
-        val libraryStore: FileStore = Files.getFileStore(config.libraryDir)
-        val stagingStore: FileStore = Files.getFileStore(config.stagingDir)
-        libraryStore == stagingStore
+        // Docker bind mounts report different FileStores even for the same host dataset.
+        // Compare the underlying device first, then fall back to FileStore.
+        val libraryDevice = Files.getAttribute(config.libraryDir, "unix:dev")
+        val stagingDevice = Files.getAttribute(config.stagingDir, "unix:dev")
+        if (libraryDevice != null && stagingDevice != null) {
+            libraryDevice == stagingDevice
+        } else {
+            val libraryStore: FileStore = Files.getFileStore(config.libraryDir)
+            val stagingStore: FileStore = Files.getFileStore(config.stagingDir)
+            libraryStore == stagingStore
+        }
     }.getOrDefault(false)
 
     fun checkOwnership(): List<String> = runCatching {

@@ -299,10 +299,18 @@ suspend fun streamEvents(services: SayonaraServices, session: ServerSSESession) 
     try {
         services.events.events.collect { event ->
             if (event.seq > last) {
-                session.sendEvent(event)
-                last = event.seq
+                try {
+                    session.sendEvent(event)
+                    last = event.seq
+                } catch (disconnected: Throwable) {
+                    if (disconnected is kotlinx.coroutines.CancellationException) throw disconnected
+                    // The browser closed the tab; stop this stream without a 500.
+                    throw kotlinx.coroutines.CancellationException("SSE client disconnected")
+                }
             }
         }
+    } catch (_: kotlinx.coroutines.CancellationException) {
+        // expected on navigation/disconnect
     } finally {
         heartbeat.cancel()
     }

@@ -124,5 +124,7 @@ class DatabaseFactory(
         driver.execute(null, "PRAGMA journal_mode = WAL", 0)
         driver.execute(null, "PRAGMA foreign_keys = ON", 0)
         driver.execute(null, "PRAGMA busy_timeout = 5000", 0)
+        // Docker Desktop's virtiofs/gRPC bind mounts can SIGBUS on SQLite mmap reads.
+        driver.execute(null, "PRAGMA mmap_size = 0", 0)
     }
 }

@@ -110,6 +110,9 @@ fun unixGid(path: Path): Int? = runCatching {
     (Files.getAttribute(path, "unix:gid") as Number).toInt()
 }.getOrNull()
 
-fun currentUid(): Int? = unixUid(Paths.get("."))
+fun currentUid(): Int? =
+    // /proc/self is owned by the process's effective uid on Linux; on macOS fall back to the cwd.
+    unixUid(Paths.get("/proc/self")) ?: unixUid(Paths.get("."))
 
-fun currentGid(): Int? = unixGid(Paths.get("."))
+fun currentGid(): Int? =
+    unixGid(Paths.get("/proc/self")) ?: unixGid(Paths.get("."))

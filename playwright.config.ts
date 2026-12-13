@@ -18,11 +18,13 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  webServer: {
-    command: "bash scripts/e2e/run-e2e-server.sh",
-    url: `http://127.0.0.1:${port}/api/health`,
-    reuseExistingServer: false,
-    timeout: 240_000,
-  },
+  webServer: process.env.SAYONARA_E2E_EXTERNAL === "1"
+    ? undefined
+    : {
+        command: "bash scripts/e2e/run-e2e-server.sh",
+        url: `http://127.0.0.1:${port}/api/health`,
+        reuseExistingServer: false,
+        timeout: 240_000,
+      },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });

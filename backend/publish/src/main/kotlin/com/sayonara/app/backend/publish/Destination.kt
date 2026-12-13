@@ -57,47 +57,66 @@ class MountedPathDestination(
         FileModes.applyDirectory(parent, umask)
 
         if (sameFileStore(staged, parent)) {
-            if (overwrite) {
-                Files.move(
-                    staged,
-                    target,
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            } else {
-                Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE)
-            }
-            FileModes.applyFile(target, umask)
-        } else {
-            val temp = target.resolveSibling(target.fileName.toString() + ".sayonara-part")
             try {
-                Files.copy(staged, temp, StandardCopyOption.REPLACE_EXISTING)
-                FileModes.applyFile(temp, umask)
-                val sourceSize = Files.size(staged)
-                val copiedSize = Files.size(temp)
-                if (sourceSize != copiedSize) {
-                    throw java.io.IOException("Copy verification failed: $sourceSize != $copiedSize")
-                }
-                java.io.FileOutputStream(temp.toFile(), true).use { it.fd.sync() }
                 if (overwrite) {
                     Files.move(
-                        temp,
+                        staged,
                         target,
                         StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING,
                     )
                 } else {
-                    Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE)
+                    Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE)
                 }
                 FileModes.applyFile(target, umask)
-            } catch (error: Throwable) {
-                Files.deleteIfExists(temp)
-                if (error is FileAlreadyExistsException && !overwrite) throw AlreadyExistsException(rel)
-                throw error
+            } catch (error: java.nio.file.AtomicMoveNotSupportedException) {
+                copyVerifyRename(staged, target, rel, overwrite)
+            } catch (error: java.nio.file.FileSystemException) {
+                if (error.reason?.contains("cross-device", ignoreCase = true) == true) {
+                    copyVerifyRename(staged, target, rel, overwrite)
+                } else {
+                    throw error
+                }
             }
-            Files.deleteIfExists(staged)
+        } else {
+            copyVerifyRename(staged, target, rel, overwrite)
         }
         return PublishedLocation(rel, target, Files.size(target))
+    }
+
+    private fun copyVerifyRename(
+        staged: Path,
+        target: Path,
+        rel: RelativePath,
+        overwrite: Boolean,
+    ) {
+        val temp = target.resolveSibling(target.fileName.toString() + ".sayonara-part")
+        try {
+            Files.copy(staged, temp, StandardCopyOption.REPLACE_EXISTING)
+            FileModes.applyFile(temp, umask)
+            val sourceSize = Files.size(staged)
+            val copiedSize = Files.size(temp)
+            if (sourceSize != copiedSize) {
+                throw java.io.IOException("Copy verification failed: $sourceSize != $copiedSize")
+            }
+            java.io.FileOutputStream(temp.toFile(), true).use { it.fd.sync() }
+            if (overwrite) {
+                Files.move(
+                    temp,
+                    target,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } else {
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE)
+            }
+            FileModes.applyFile(target, umask)
+        } catch (error: Throwable) {
+            Files.deleteIfExists(temp)
+            if (error is FileAlreadyExistsException && !overwrite) throw AlreadyExistsException(rel)
+            throw error
+        }
+        Files.deleteIfExists(staged)
     }
 
     override suspend fun delete(rel: RelativePath) {

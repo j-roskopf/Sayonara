@@ -64,10 +64,13 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.slf4j.LoggerFactory
 
 fun interface PlexSyncer {
     suspend fun sync(jobId: String)
 }
+
+private val jobLog = LoggerFactory.getLogger("com.sayonara.app.backend.JobEngine")
 
 class JobEngine(
     private val config: BackendConfig,
@@ -512,11 +515,14 @@ class JobEngine(
                 store.list(limit = 200)
                     .filter { it.state == JobState.Queued }
                     .minByOrNull { it.createdAt }
+            }.onFailure { error ->
+                jobLog.error("Could not poll the job queue", error)
             }.getOrNull()
             if (next == null) {
                 delay(300)
                 continue
             }
+            jobLog.info("Starting queued job {}", next.id)
             activeJob.value = next.id
             val job = scope.launch { runJobInternal(next.id) }
             controllers[next.id] = job
