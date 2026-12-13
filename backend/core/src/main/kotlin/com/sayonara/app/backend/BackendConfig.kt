@@ -98,6 +98,7 @@ fun effectiveUmask(configured: String): String {
             ?.substringAfter(':')
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
+            ?.let { raw -> if (raw.length == 4 && raw.startsWith("0")) raw.drop(1) else raw }
             ?: configured
     }.getOrDefault(configured)
 }
