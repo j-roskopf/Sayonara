@@ -43,7 +43,7 @@ staging files and API token in mounted volumes. Published images are
 `ghcr.io/j-roskopf/sayonara:latest` (linux/amd64 and linux/arm64), so you do not need to
 build anything to install it.
 
-### TrueNAS SCALE (no Docker experience needed)
+### TrueNAS SCALE
 
 1. Pick three paths on your pool — a music library, a hidden staging folder on the **same
    dataset**, and a config folder, e.g. `/mnt/tank/storage-share/Music`,

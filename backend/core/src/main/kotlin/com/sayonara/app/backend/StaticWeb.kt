@@ -28,6 +28,7 @@ private val contentTypes = mapOf(
     "jpeg" to ContentType.Image.JPEG,
     "svg" to ContentType.parse("image/svg+xml"),
     "ico" to ContentType.parse("image/x-icon"),
+    "webmanifest" to ContentType.parse("application/manifest+json"),
     "woff" to ContentType.parse("font/woff"),
     "woff2" to ContentType.parse("font/woff2"),
     "map" to ContentType.Application.Json,

@@ -102,11 +102,17 @@ private fun Sidebar(
             .padding(horizontal = 12.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = "Sayonara",
-            style = MaterialTheme.typography.headlineMedium,
+        Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SayonaraAppIcon(size = 32.dp)
+            Text(
+                text = "Sayonara",
+                style = MaterialTheme.typography.headlineMedium,
+            )
+        }
         Text(
             text = "NAS music downloader",
             style = MaterialTheme.typography.bodySmall,

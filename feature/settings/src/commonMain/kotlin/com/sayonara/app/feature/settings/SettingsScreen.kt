@@ -48,6 +48,7 @@ import com.sayonara.app.domain.SettingsCategory
 import com.sayonara.app.domain.ThemePreference
 import com.sayonara.app.ui.ErrorBanner
 import com.sayonara.app.ui.PageHeader
+import com.sayonara.app.ui.SayonaraAppIcon
 import com.sayonara.app.ui.StateChip
 import com.sayonara.app.ui.SurfaceCard
 
@@ -527,7 +528,14 @@ private fun AppearanceSettings(state: SettingsUiState, actions: SettingsActions)
 @Composable
 private fun AboutSettings(state: SettingsUiState) {
     SurfaceCard {
-        Text("About", style = MaterialTheme.typography.titleMedium)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(bottom = 6.dp),
+        ) {
+            SayonaraAppIcon(size = 28.dp)
+            Text("About", style = MaterialTheme.typography.titleMedium)
+        }
         InfoRow("App", "Sayonara V1")
         InfoRow("Server", state.serverInfo?.version ?: "not connected")
         Text(

@@ -216,6 +216,7 @@ compose.desktop {
             packageVersion = "1.0.${sayonaraVersionCode.get()}"
             macOS {
                 bundleID = "com.sayonara.app"
+                iconFile.set(project.file("src/desktopMain/resources/icons/sayonara.icns"))
                 if (macosSigningIdentity.isPresent) {
                     signing {
                         sign.set(true)
@@ -227,8 +228,12 @@ compose.desktop {
                 }
             }
             windows {
+                iconFile.set(project.file("src/desktopMain/resources/icons/sayonara.ico"))
                 msiPackageVersion = "1.0.${sayonaraVersionCode.get()}"
                 upgradeUuid = "7C4A9D4F-77E5-4C4A-9C43-0F5E7BD0C7A1"
+            }
+            linux {
+                iconFile.set(project.file("src/desktopMain/resources/icons/sayonara.png"))
             }
         }
     }

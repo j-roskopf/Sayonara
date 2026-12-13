@@ -100,6 +100,30 @@ class BackendCoreTest {
     }
 
     @Test
+    fun `server startup eagerly generates and writes the api token`() = testApplication {
+        val root = tempRoot()
+        val configDir = Files.createDirectories(root.resolve("config"))
+        val config = BackendConfig(
+            libraryDir = Files.createTempDirectory("lib"),
+            stagingDir = Files.createTempDirectory("stage"),
+            configDir = configDir,
+            webDir = root.resolve("web"),
+            apiToken = null,
+            testMode = true,
+        )
+        val services = createServices(config, validate = false)
+        application { sayonaraModule(services) }
+
+        // Only hit /api/health (unauthenticated) to confirm token generation already ran on startup.
+        assertEquals(HttpStatusCode.OK, client.get("/api/health").status)
+        val file = configDir.resolve("api-token")
+        assertTrue(Files.isRegularFile(file))
+        val persisted = Files.readString(file).trim()
+        assertTrue(persisted.isNotEmpty())
+        assertTrue(services.tokens.verify(persisted))
+    }
+
+    @Test
     fun `secrets are write-only, env controlled keys are locked and the file is private`() = testApplication {
         val root = tempRoot()
         val config = BackendConfig(
