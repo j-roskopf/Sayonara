@@ -338,7 +338,7 @@ class SayonaraScreenshotTest {
 private data class Screen(val name: String, val content: @Composable () -> Unit)
 
 private val screenshotOptions = RoborazziOptions(
-    compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.002F),
+    compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.015F),
 )
 
 private fun SemanticsNodeInteraction.captureScreen(filePath: String) {

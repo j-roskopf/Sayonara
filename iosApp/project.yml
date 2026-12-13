@@ -13,6 +13,8 @@ settings:
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: $(TEAM_ID)
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    "ARCHS[sdk=iphonesimulator*]": arm64
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": "i386 x86_64"
 targets:
   iosApp:
     type: application
