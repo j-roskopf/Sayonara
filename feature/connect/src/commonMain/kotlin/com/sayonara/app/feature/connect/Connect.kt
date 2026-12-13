@@ -40,6 +40,7 @@ import com.sayonara.app.data.settings.ServerConfig
 import com.sayonara.app.platform.isWebPlatform
 import com.sayonara.app.platform.pageOrigin
 import com.sayonara.app.ui.ErrorBanner
+import com.sayonara.app.ui.SayonaraAppIcon
 import com.sayonara.app.ui.SurfaceCard
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -132,7 +133,13 @@ fun ConnectScreen(
         verticalArrangement = Arrangement.Center,
     ) {
         Column(Modifier.widthIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Sayonara", style = MaterialTheme.typography.displayMedium)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                SayonaraAppIcon(size = 44.dp)
+                Text("Sayonara", style = MaterialTheme.typography.displayMedium)
+            }
             Text(
                 "Point this app at your Sayonara server on the NAS.",
                 style = MaterialTheme.typography.bodyLarge,

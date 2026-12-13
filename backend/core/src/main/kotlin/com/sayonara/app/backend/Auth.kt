@@ -58,6 +58,9 @@ class ApiTokenProvider(
 object TokenPrincipal : io.ktor.server.auth.Principal
 
 fun Application.installApiAuth(tokens: ApiTokenProvider) {
+    // Resolve eagerly on startup so first boot writes /config/api-token and logs it once
+    // before any client connects.
+    tokens.token
     intercept(io.ktor.server.application.ApplicationCallPipeline.Plugins) {
         val path = call.request.path()
         if (!path.startsWith("/api") || path == "/api/health") return@intercept

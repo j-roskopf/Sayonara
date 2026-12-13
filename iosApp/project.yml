@@ -35,6 +35,7 @@ targets:
       path: iosApp/iosApp.entitlements
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.sayonara.app
         PRODUCT_NAME: Sayonara
         FRAMEWORK_SEARCH_PATHS:
