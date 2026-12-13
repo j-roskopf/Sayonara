@@ -6,7 +6,7 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="Sayonara"
+        android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
@@ -26,7 +26,7 @@
         <activity-alias
             android:name=".ShareActivity"
             android:exported="true"
-            android:label="Send to Sayonara"
+            android:label="@string/share_target_name"
             android:targetActivity="com.sayonara.app.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
