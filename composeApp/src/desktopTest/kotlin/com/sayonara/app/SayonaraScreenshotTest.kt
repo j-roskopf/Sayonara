@@ -178,7 +178,7 @@ class SayonaraScreenshotTest {
             id = "published-$index",
             relativePath = "Test Artist/Test Album/${(index + 1).toString().padStart(2, '0')} - Track ${index + 1}.mp3",
             title = "Track ${index + 1}",
-            artists = "Test Artist",
+            artists = if (index == 2) "Test Artist; Guest Artist" else "Test Artist",
             album = "Test Album",
             jobId = "job-1",
             template = "{artist}/{album}/{track:02} - {title}",

@@ -38,6 +38,7 @@ import com.sayonara.app.api.PublishedTrackDto
 import com.sayonara.app.data.server.JobsRepository
 import com.sayonara.app.data.server.LibraryRepository
 import com.sayonara.app.domain.UserMessage
+import com.sayonara.app.layout.primaryArtistRaw
 import com.sayonara.app.ui.EmptyMessage
 import com.sayonara.app.ui.ErrorBanner
 import com.sayonara.app.ui.MonospacePath
@@ -165,7 +166,10 @@ fun DownloadedScreen(state: LibraryUiState, actions: DownloadedActions) {
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     state.tracks
-                        .groupBy { it.artists.ifBlank { "Unknown Artist" } }
+                        // Group by the same primary artist used for the library folder, so
+                        // "Zach Bryan;Lana Del Rey" stays under Zach Bryan instead of creating
+                        // a second artist section for a guest credit.
+                        .groupBy { primaryArtistRaw(it.artists).ifBlank { "Unknown Artist" } }
                         .entries
                         .sortedBy { it.key.lowercase() }
                         .forEach { (artist, artistTracks) ->
