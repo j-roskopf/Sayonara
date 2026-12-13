@@ -57,7 +57,7 @@ test("album resolve, download, library delete and review playlist", async ({ pag
   await expect(page.getByText("3/5 published").first()).toBeVisible();
   await page.waitForTimeout(2000);
 
-  await page.getByRole("button", { name: "↓ Downloaded" }).click({ force: true });
+  await page.getByRole("button", { name: "Downloaded", exact: true }).click({ force: true });
   await expect(page.getByText("Track Two").first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Track Four").first()).toBeVisible();
 

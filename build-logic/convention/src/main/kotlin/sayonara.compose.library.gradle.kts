@@ -45,6 +45,7 @@ kotlin {
                 implementation(libs.findLibrary("compose-material3").get())
                 implementation(libs.findLibrary("compose-components-resources").get())
                 implementation(libs.findLibrary("compose-ui-tooling-preview").get())
+                implementation(libs.findLibrary("compose-icons-lucide").get())
             }
         }
         findByName("androidHostTest")?.apply {

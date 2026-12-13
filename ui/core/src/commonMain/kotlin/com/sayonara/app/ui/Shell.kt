@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,19 +29,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.ListChecks
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Settings
 import com.sayonara.app.domain.ConnectionState
 
-enum class ShellDestination(val label: String, val glyph: String) {
-    NewJob("New Job", "+"),
-    Jobs("Jobs", "≡"),
-    Downloaded("Downloaded", "↓"),
-    Settings("Settings", "⚙"),
+enum class ShellDestination(val label: String, val icon: ImageVector) {
+    NewJob("New Job", Lucide.Plus),
+    Jobs("Jobs", Lucide.ListChecks),
+    Downloaded("Downloaded", Lucide.Download),
+    Settings("Settings", Lucide.Settings),
 }
 
 @Composable
@@ -145,10 +152,11 @@ private fun Sidebar(
                             modifier = Modifier.size(16.dp),
                         )
                     } else {
-                        Text(
-                            text = "↓",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = SayonaraUpdateBlue,
+                        Icon(
+                            imageVector = Lucide.Download,
+                            contentDescription = null,
+                            tint = SayonaraUpdateBlue,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -181,7 +189,14 @@ private fun Sidebar(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(destination.glyph, modifier = Modifier.width(26.dp))
+                Icon(
+                    imageVector = destination.icon,
+                    contentDescription = null,
+                    tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     destination.label,
                     style = MaterialTheme.typography.titleSmall,
@@ -233,11 +248,12 @@ private fun BottomBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box {
-                        Text(
-                            destination.glyph,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (selected) MaterialTheme.colorScheme.primary
+                        Icon(
+                            imageVector = destination.icon,
+                            contentDescription = null,
+                            tint = if (selected) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
                         )
                         if (badge > 0) {
                             Badge(modifier = Modifier.align(Alignment.TopEnd).size(14.dp)) {
