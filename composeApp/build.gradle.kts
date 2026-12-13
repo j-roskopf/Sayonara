@@ -25,6 +25,15 @@ val sayonaraDesktopProguard = providers.gradleProperty("sayonara.desktopProguard
     .map(String::toBoolean)
     .orElse(false)
 
+val macosSigningIdentity = providers.gradleProperty("sayonara.macos.signingIdentity")
+    .orElse(providers.environmentVariable("MACOS_SIGNING_IDENTITY"))
+    .map { it.removePrefix("Developer ID Application: ").trim() }
+    .filter { it.isNotEmpty() }
+
+val macosKeychain = providers.gradleProperty("sayonara.macos.keychain")
+    .orElse(providers.environmentVariable("MACOS_KEYCHAIN"))
+    .filter { it.isNotEmpty() }
+
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidKotlinMultiplatformLibrary)
@@ -207,6 +216,15 @@ compose.desktop {
             packageVersion = "1.0.${sayonaraVersionCode.get()}"
             macOS {
                 bundleID = "com.sayonara.app"
+                if (macosSigningIdentity.isPresent) {
+                    signing {
+                        sign.set(true)
+                        identity.set(macosSigningIdentity.get())
+                        if (macosKeychain.isPresent) {
+                            keychain.set(macosKeychain.get())
+                        }
+                    }
+                }
             }
             windows {
                 msiPackageVersion = "1.0.${sayonaraVersionCode.get()}"

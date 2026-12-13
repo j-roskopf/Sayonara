@@ -14,7 +14,26 @@ permissions:
   packages: write
 
 jobs:
-  release:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      version_code: ${{ steps.resolve.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve version
+        id: resolve
+        run: |
+          VERSION="${{ inputs.version }}"
+          if [ -z "$VERSION" ]; then
+            VERSION=$(grep '^sayonara.versionName=' gradle.properties | cut -d= -f2)
+          fi
+          VERSION_CODE=$(grep '^sayonara.versionCode=' gradle.properties | cut -d= -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+  docker:
+    needs: [version]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,15 +41,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "22"
+      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
-      - name: Resolve version
-        id: version
-        run: |
-          VERSION="${{ inputs.version }}"
-          if [ -z "$VERSION" ]; then
-            VERSION=$(grep '^sayonara.versionName=' gradle.properties | cut -d= -f2)
-          fi
-          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Build the web bundle
         run: ./gradlew :composeApp:wasmJsBrowserDistribution --console=plain
       - uses: docker/setup-buildx-action@v3
@@ -47,16 +59,425 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/j-roskopf/sayonara:${{ steps.version.outputs.value }}
+            ghcr.io/j-roskopf/sayonara:${{ needs.version.outputs.version }}
             ghcr.io/j-roskopf/sayonara:latest
+
+  android:
+    needs: [version]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check signing secrets
+        id: check
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping signed Android release: configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+      - uses: actions/setup-java@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: "22"
+      - uses: android-actions/setup-android@v3
+        if: steps.check.outputs.ready == 'true'
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.check.outputs.ready == 'true'
+      - name: Decode Android keystore
+        if: steps.check.outputs.ready == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n' | base64 --decode > "$RUNNER_TEMP/release.jks"
+      - name: Build signed APK and AAB
+        if: steps.check.outputs.ready == 'true'
+        env:
+          SAYONARA_VERSION_NAME: ${{ needs.version.outputs.version }}
+          SAYONARA_VERSION_CODE: ${{ needs.version.outputs.version_code }}
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew :androidApp:assembleRelease :androidApp:bundleRelease --console=plain
+          mkdir -p release-assets
+          cp androidApp/build/outputs/apk/release/androidApp-release.apk "release-assets/Sayonara-${SAYONARA_VERSION_NAME}-android.apk"
+          cp androidApp/build/outputs/bundle/release/androidApp-release.aab "release-assets/Sayonara-${SAYONARA_VERSION_NAME}-android.aab"
+      - name: Clean up keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          name: release-android
+          path: release-assets/*
+
+  macos:
+    needs: [version]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "22"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Import macOS signing certificate
+        id: sign
+        env:
+          CERT_B64: ${{ secrets.MACOS_CERT_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "$CERT_B64" ] || [ -z "$CERT_PASSWORD" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "Building unsigned macOS DMG (set MACOS_CERT_BASE64 and MACOS_CERT_PASSWORD to sign)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/macos-signing.keychain-db"
+          KEYCHAIN_PASS=$(openssl rand -hex 24)
+          CERT_PATH="$RUNNER_TEMP/macos-cert.p12"
+
+          printf '%s' "$CERT_B64" | tr -d '\r\n' | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+
+          FULL_IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | sed -En 's/.*"(Developer ID Application: [^"]*)".*/\1/p' | head -1)
+          if [ -z "$FULL_IDENTITY" ]; then
+            echo "Error: No 'Developer ID Application' identity found in MACOS_CERT_BASE64." >&2
+            exit 1
+          fi
+
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "keychain=$KEYCHAIN_PATH" >> "$GITHUB_OUTPUT"
+          echo "full_identity=$FULL_IDENTITY" >> "$GITHUB_OUTPUT"
+      - name: Package macOS DMG
+        env:
+          SAYONARA_VERSION_NAME: ${{ needs.version.outputs.version }}
+          SAYONARA_VERSION_CODE: ${{ needs.version.outputs.version_code }}
+          MACOS_SIGNING_IDENTITY: ${{ steps.sign.outputs.full_identity }}
+          MACOS_KEYCHAIN: ${{ steps.sign.outputs.keychain }}
+        run: |
+          ./gradlew :composeApp:packageReleaseDmg --console=plain
+          DMG_SRC=$(find composeApp/build/compose/binaries/main-release/dmg -name '*.dmg' | head -1)
+          ARCH=$(uname -m)
+          mkdir -p release-assets
+          DMG_OUT="release-assets/Sayonara-${SAYONARA_VERSION_NAME}-macos-${ARCH}.dmg"
+          cp "$DMG_SRC" "$DMG_OUT"
+          if [ "${{ steps.sign.outputs.signed }}" = "true" ]; then
+            codesign --force --timestamp --sign "$MACOS_SIGNING_IDENTITY" --keychain "$MACOS_KEYCHAIN" "$DMG_OUT"
+          fi
+          echo "DMG_OUT=$DMG_OUT" >> "$GITHUB_ENV"
+      - name: Notarize and staple macOS DMG
+        if: steps.sign.outputs.signed == 'true'
+        env:
+          APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_ID" ] || [ -z "$NOTARY_PASSWORD" ] || [ -z "$TEAM_ID" ]; then
+            echo "Skipping macOS notarization (set MACOS_NOTARY_APPLE_ID, MACOS_NOTARY_PASSWORD, and APPLE_TEAM_ID to enable)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          xcrun notarytool submit "$DMG_OUT" \
+            --apple-id "$APPLE_ID" \
+            --password "$NOTARY_PASSWORD" \
+            --team-id "$TEAM_ID" \
+            --wait
+          xcrun stapler staple "$DMG_OUT"
+      - name: Clean up macOS keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/macos-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/macos-cert.p12"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: release-assets/*
+
+  windows:
+    needs: [version]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "22"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Package Windows MSI
+        env:
+          SAYONARA_VERSION_NAME: ${{ needs.version.outputs.version }}
+          SAYONARA_VERSION_CODE: ${{ needs.version.outputs.version_code }}
+        shell: pwsh
+        run: |
+          .\gradlew.bat :composeApp:packageReleaseMsi --console=plain
+          $msi = Get-ChildItem -Path "composeApp\build\compose\binaries\main-release\msi" -Filter "*.msi" | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
+          $outPath = "release-assets\Sayonara-$env:SAYONARA_VERSION_NAME-windows-x64.msi"
+          Copy-Item $msi.FullName $outPath
+          echo "MSI_OUT=$outPath" >> $env:GITHUB_ENV
+      - name: Sign Windows MSI (optional)
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrEmpty($env:CERT_B64) -or [string]::IsNullOrEmpty($env:CERT_PASSWORD)) {
+            echo "Building unsigned Windows MSI (set WINDOWS_CERT_BASE64 and WINDOWS_CERT_PASSWORD to enable Authenticode signing)." >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          $certPath = Join-Path $env:RUNNER_TEMP "windows-cert.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String(($env:CERT_B64 -replace '\s','')))
+          $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "signtool.exe" |
+            Where-Object { $_.FullName -match "\\x64\\" } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $signtool) {
+            throw "signtool.exe not found on runner"
+          }
+          & $signtool.FullName sign /f $certPath /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $env:MSI_OUT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Clean up Windows certificate
+        if: always()
+        shell: pwsh
+        run: Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $env:RUNNER_TEMP "windows-cert.pfx")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets/*
+
+  linux:
+    needs: [version]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "22"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Linux packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot binutils
+      - name: Package Linux DEB
+        env:
+          SAYONARA_VERSION_NAME: ${{ needs.version.outputs.version }}
+          SAYONARA_VERSION_CODE: ${{ needs.version.outputs.version_code }}
+        run: |
+          ./gradlew :composeApp:packageReleaseDeb --console=plain
+          DEB_SRC=$(find composeApp/build/compose/binaries/main-release/deb -name '*.deb' | head -1)
+          mkdir -p release-assets
+          cp "$DEB_SRC" "release-assets/Sayonara-${SAYONARA_VERSION_NAME}-linux-amd64.deb"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: release-assets/*
+
+  ios:
+    needs: [version]
+    runs-on: macos-latest
+    steps:
+      - name: Check iOS signing secrets
+        id: check
+        env:
+          CERT_B64: ${{ secrets.IOS_CERT_BASE64 }}
+          CERT_PASS: ${{ secrets.IOS_CERT_PASSWORD }}
+          APP_PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          EXT_PROFILE_B64: ${{ secrets.IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          if [ -n "$CERT_B64" ] && [ -n "$CERT_PASS" ] && [ -n "$APP_PROFILE_B64" ] && [ -n "$EXT_PROFILE_B64" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping iOS IPA build: configure IOS_CERT_BASE64, IOS_CERT_PASSWORD, IOS_PROVISIONING_PROFILE_BASE64, and IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+      - uses: actions/setup-java@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: "22"
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.check.outputs.ready == 'true'
+      - name: Import iOS certificate and provisioning profiles
+        if: steps.check.outputs.ready == 'true'
+        id: sign
+        env:
+          CERT_B64: ${{ secrets.IOS_CERT_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          APP_PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          EXT_PROFILE_B64: ${{ secrets.IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/ios-signing.keychain-db"
+          KEYCHAIN_PASS=$(openssl rand -hex 24)
+          CERT_PATH="$RUNNER_TEMP/ios-cert.p12"
+
+          printf '%s' "$CERT_B64" | tr -d '\r\n' | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+
+          SIGNING_IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | sed -En 's/.*"((iPhone|Apple) Distribution: [^"]*)".*/\1/p' | head -1)
+          if [ -z "$SIGNING_IDENTITY" ]; then
+            echo "Error: No iOS Distribution identity found in IOS_CERT_BASE64." >&2
+            exit 1
+          fi
+
+          APP_PROFILE_TMP="$RUNNER_TEMP/app.mobileprovision"
+          EXT_PROFILE_TMP="$RUNNER_TEMP/ext.mobileprovision"
+          printf '%s' "$APP_PROFILE_B64" | tr -d '\r\n' | base64 --decode > "$APP_PROFILE_TMP"
+          printf '%s' "$EXT_PROFILE_B64" | tr -d '\r\n' | base64 --decode > "$EXT_PROFILE_TMP"
+
+          APP_PLIST="$RUNNER_TEMP/app-profile.plist"
+          EXT_PLIST="$RUNNER_TEMP/ext-profile.plist"
+          security cms -D -i "$APP_PROFILE_TMP" > "$APP_PLIST"
+          security cms -D -i "$EXT_PROFILE_TMP" > "$EXT_PLIST"
+
+          APP_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$APP_PLIST")
+          EXT_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$EXT_PLIST")
+          TEAM_ID="${APPLE_TEAM_ID:-$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$APP_PLIST")}"
+
+          for DIR in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$DIR"
+            cp "$APP_PROFILE_TMP" "$DIR/${APP_UUID}.mobileprovision"
+            cp "$EXT_PROFILE_TMP" "$DIR/${EXT_UUID}.mobileprovision"
+          done
+
+          echo "identity=$SIGNING_IDENTITY" >> "$GITHUB_OUTPUT"
+          echo "team_id=$TEAM_ID" >> "$GITHUB_OUTPUT"
+          echo "app_uuid=$APP_UUID" >> "$GITHUB_OUTPUT"
+          echo "ext_uuid=$EXT_UUID" >> "$GITHUB_OUTPUT"
+      - name: Archive and export Ad-Hoc IPA
+        if: steps.check.outputs.ready == 'true'
+        env:
+          SAYONARA_VERSION_NAME: ${{ needs.version.outputs.version }}
+          SAYONARA_VERSION_CODE: ${{ needs.version.outputs.version_code }}
+          SIGNING_IDENTITY: ${{ steps.sign.outputs.identity }}
+          TEAM_ID: ${{ steps.sign.outputs.team_id }}
+          APP_UUID: ${{ steps.sign.outputs.app_uuid }}
+          EXT_UUID: ${{ steps.sign.outputs.ext_uuid }}
+        run: |
+          ARCHIVE_PATH="$RUNNER_TEMP/Sayonara.xcarchive"
+          EXPORT_DIR="$RUNNER_TEMP/ios-export"
+          EXPORT_PLIST="$RUNNER_TEMP/ExportOptions.plist"
+
+          xcodebuild \
+            -project iosApp/iosApp.xcodeproj \
+            -scheme iosApp \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            archive \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_IDENTITY="$SIGNING_IDENTITY" \
+            APP_PROVISIONING_PROFILE_SPECIFIER="$APP_UUID" \
+            SHARE_EXTENSION_PROVISIONING_PROFILE_SPECIFIER="$EXT_UUID" \
+            MARKETING_VERSION="$SAYONARA_VERSION_NAME" \
+            CURRENT_PROJECT_VERSION="$SAYONARA_VERSION_CODE"
+
+          cat > "$EXPORT_PLIST" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>ad-hoc</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>${TEAM_ID}</string>
+            <key>signingCertificate</key>
+            <string>${SIGNING_IDENTITY}</string>
+            <key>stripSwiftSymbols</key>
+            <true/>
+            <key>compileBitcode</key>
+            <false/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.sayonara.app</key>
+              <string>${APP_UUID}</string>
+              <key>com.sayonara.app.ShareExtension</key>
+              <string>${EXT_UUID}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild \
+            -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportPath "$EXPORT_DIR" \
+            -exportOptionsPlist "$EXPORT_PLIST"
+
+          IPA_SRC=$(find "$EXPORT_DIR" -name '*.ipa' | head -1)
+          mkdir -p release-assets
+          cp "$IPA_SRC" "release-assets/Sayonara-${SAYONARA_VERSION_NAME}-ios.ipa"
+      - name: Clean up iOS keychain and profiles
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/ios-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/ios-cert.p12" "$RUNNER_TEMP/app.mobileprovision" "$RUNNER_TEMP/ext.mobileprovision"
+          if [ -n "${{ steps.sign.outputs.app_uuid }}" ]; then
+            rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/${{ steps.sign.outputs.app_uuid }}.mobileprovision"
+            rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/${{ steps.sign.outputs.app_uuid }}.mobileprovision"
+          fi
+          if [ -n "${{ steps.sign.outputs.ext_uuid }}" ]; then
+            rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/${{ steps.sign.outputs.ext_uuid }}.mobileprovision"
+            rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/${{ steps.sign.outputs.ext_uuid }}.mobileprovision"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          name: release-ios
+          path: release-assets/*
+
+  release:
+    needs: [version, docker, android, macos, windows, linux, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+      - name: List release assets
+        run: ls -la release-assets || true
       - name: Create the GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.value }}
-          name: Sayonara ${{ steps.version.outputs.value }}
+          tag_name: ${{ needs.version.outputs.version }}
+          name: Sayonara ${{ needs.version.outputs.version }}
           generate_release_notes: true
+          fail_on_unmatched_files: false
+          files: release-assets/*
           body: |
-            Container image: `ghcr.io/j-roskopf/sayonara:${{ steps.version.outputs.value }}`
+            Container image: `ghcr.io/j-roskopf/sayonara:${{ needs.version.outputs.version }}`
 
             Pull it with `docker compose pull && docker compose up -d`.
-            Native desktop and mobile builds are produced locally; see docs/nas-setup.md.
+            Client installers and mobile packages (Android APK/AAB, iOS Ad-Hoc IPA, macOS DMG, Windows MSI, Linux DEB) are attached below.

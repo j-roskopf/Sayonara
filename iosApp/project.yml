@@ -13,6 +13,8 @@ settings:
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: $(TEAM_ID)
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
   iosApp:
     type: application
@@ -22,6 +24,8 @@ targets:
     info:
       path: iosApp/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UILaunchScreen: {}
@@ -43,6 +47,9 @@ targets:
           - -framework
           - ComposeApp
         ENABLE_BITCODE: NO
+      configs:
+        Release:
+          PROVISIONING_PROFILE_SPECIFIER: $(APP_PROVISIONING_PROFILE_SPECIFIER)
     dependencies:
       - target: ShareExtension
         embed: true
@@ -76,6 +83,8 @@ targets:
       path: ShareExtension/Info.plist
       properties:
         CFBundleDisplayName: Send to Sayonara
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -91,6 +100,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.sayonara.app.ShareExtension
         PRODUCT_NAME: ShareExtension
         SKIP_INSTALL: YES
+      configs:
+        Release:
+          PROVISIONING_PROFILE_SPECIFIER: $(SHARE_EXTENSION_PROVISIONING_PROFILE_SPECIFIER)
   iosAppTests:
     type: bundle.unit-test
     platform: iOS
