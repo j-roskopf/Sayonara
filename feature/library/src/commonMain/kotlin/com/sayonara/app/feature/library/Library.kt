@@ -1,8 +1,8 @@
 package com.sayonara.app.feature.library
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,8 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -30,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -140,64 +146,96 @@ fun DownloadedRoute(viewModel: LibraryViewModel, onOpenJob: (String) -> Unit) {
 }
 
 @Composable
-fun DownloadedScreen(state: LibraryUiState, actions: DownloadedActions) {
+fun DownloadedScreen(
+    state: LibraryUiState,
+    actions: DownloadedActions,
+    modifier: Modifier = Modifier,
+) {
     var deleteTarget by remember { mutableStateOf<PublishedTrackDto?>(null) }
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Downloaded", "What Sayonara has published to the library.")
-        Column(Modifier.padding(horizontal = 24.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = actions.onQueryChange,
-                    label = { Text("Search title, artist or album") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "Search downloaded tracks" },
-                )
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = actions.onSearch) { Text("Search") }
-            }
-            val error = state.error
-            if (error != null) {
-                Spacer(Modifier.height(8.dp))
-                ErrorBanner(error.text, error.hint)
-            }
-            if (state.tracks.isEmpty() && !state.loading) {
-                EmptyMessage("Nothing published yet.")
-            } else {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    state.tracks
-                        // Group by the same primary artist used for the library folder, so
-                        // "Zach Bryan;Lana Del Rey" stays under Zach Bryan instead of creating
-                        // a second artist section for a guest credit.
-                        .groupBy { primaryArtistRaw(it.artists).ifBlank { "Unknown Artist" } }
-                        .entries
-                        .sortedBy { it.key.lowercase() }
-                        .forEach { (artist, artistTracks) ->
-                            item(key = "artist-$artist") {
-                                ArtistHeader(artist, artistTracks)
-                            }
-                            artistTracks
-                                .groupBy { it.album?.trim()?.takeIf(String::isNotEmpty) ?: "Unknown Album" }
-                                .entries
-                                .sortedBy { it.key.lowercase() }
-                                .forEach { (album, albumTracks) ->
-                                    item(key = "album-$artist-$album") {
-                                        AlbumHeader(album, albumTracks)
-                                    }
-                                    items(
-                                        albumTracks.sortedBy { it.relativePath },
-                                        key = { it.id },
-                                    ) { track ->
-                                        DownloadedRow(
-                                            track = track,
-                                            onRedownload = { actions.onRedownload(track.id) },
-                                            onDelete = { deleteTarget = track },
-                                            onOpenJob = { track.jobId?.let(actions.onOpenJob) },
-                                        )
-                                        HorizontalDivider()
-                                    }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val compact = maxWidth < 600.dp
+        Column(Modifier.fillMaxSize()) {
+            PageHeader("Downloaded", "What Sayonara has published to the library.")
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = actions.onQueryChange,
+                        label = { Text("Search title, artist or album") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { actions.onSearch() }),
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = "Search downloaded tracks" },
+                    )
+                    TextButton(onClick = actions.onSearch) { Text("Search") }
+                }
+                val error = state.error
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    ErrorBanner(error.text, error.hint)
+                }
+                if (state.tracks.isEmpty() && !state.loading) {
+                    EmptyMessage("Nothing published yet.")
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        state.tracks
+                            // Group by the same primary artist used for the library folder, so
+                            // "Zach Bryan;Lana Del Rey" stays under Zach Bryan instead of creating
+                            // a second artist section for a guest credit.
+                            .groupBy { primaryArtistRaw(it.artists).ifBlank { "Unknown Artist" } }
+                            .entries
+                            .sortedBy { it.key.lowercase() }
+                            .forEach { (artist, artistTracks) ->
+                                item(key = "artist-$artist") {
+                                    ArtistHeader(
+                                        artist = artist,
+                                        tracks = artistTracks,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
                                 }
-                        }
+                                artistTracks
+                                    .groupBy { it.album?.trim()?.takeIf(String::isNotEmpty) ?: "Unknown Album" }
+                                    .entries
+                                    .sortedBy { it.key.lowercase() }
+                                    .forEach { (album, albumTracks) ->
+                                        item(key = "album-$artist-$album") {
+                                            AlbumHeader(
+                                                album = album,
+                                                tracks = albumTracks,
+                                                compact = compact,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                        items(
+                                            albumTracks.sortedBy { it.relativePath },
+                                            key = { it.id },
+                                        ) { track ->
+                                            DownloadedRow(
+                                                track = track,
+                                                sectionArtist = artist,
+                                                compact = compact,
+                                                onRedownload = { actions.onRedownload(track.id) },
+                                                onDelete = { deleteTarget = track },
+                                                onOpenJob = { track.jobId?.let(actions.onOpenJob) },
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                            HorizontalDivider()
+                                        }
+                                    }
+                            }
+                        item(key = "bottom-spacer") { Spacer(Modifier.height(16.dp)) }
+                    }
                 }
             }
         }
@@ -208,8 +246,8 @@ fun DownloadedScreen(state: LibraryUiState, actions: DownloadedActions) {
             onDismissRequest = { deleteTarget = null },
             title = { Text("Delete from library?") },
             text = {
-                Column {
-                    Text(target.title)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(target.title, style = MaterialTheme.typography.titleSmall)
                     MonospacePath(target.relativePath)
                     Text("This removes the file and any empty album folders. It cannot be undone.")
                 }
@@ -220,7 +258,7 @@ fun DownloadedScreen(state: LibraryUiState, actions: DownloadedActions) {
                         actions.onDelete(target.id)
                         deleteTarget = null
                     },
-                ) { Text("Delete") }
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
@@ -230,72 +268,195 @@ fun DownloadedScreen(state: LibraryUiState, actions: DownloadedActions) {
 }
 
 @Composable
-private fun ArtistHeader(artist: String, tracks: List<PublishedTrackDto>) {
+private fun ArtistHeader(
+    artist: String,
+    tracks: List<PublishedTrackDto>,
+    modifier: Modifier = Modifier,
+) {
     val albums = tracks.mapNotNull { it.album?.trim()?.takeIf(String::isNotEmpty) }.distinct().size
         .coerceAtLeast(1)
-    Row(
-        Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        Text(
-            artist,
-            style = MaterialTheme.typography.headlineMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            "$albums album${if (albums == 1) "" else "s"} · ${tracks.size} track${if (tracks.size == 1) "" else "s"}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Column(modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 22.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Text(
+                artist,
+                style = MaterialTheme.typography.headlineMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "$albums album${if (albums == 1) "" else "s"} · ${tracks.size} track${if (tracks.size == 1) "" else "s"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        HorizontalDivider()
     }
-    HorizontalDivider()
 }
 
 @Composable
-private fun AlbumHeader(album: String, tracks: List<PublishedTrackDto>) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            album,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            "${tracks.size} track${if (tracks.size == 1) "" else "s"} · ${formatBytes(tracks.sumOf { it.sizeBytes })}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+private fun AlbumHeader(
+    album: String,
+    tracks: List<PublishedTrackDto>,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val summary = "${tracks.size} track${if (tracks.size == 1) "" else "s"} · ${formatBytes(tracks.sumOf { it.sizeBytes })}"
+    if (compact) {
+        Column(
+            modifier = modifier.padding(top = 14.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                album,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    } else {
+        Row(
+            modifier = modifier.padding(top = 14.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                album,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 
 @Composable
 private fun DownloadedRow(
     track: PublishedTrackDto,
+    sectionArtist: String,
+    compact: Boolean,
     onRedownload: () -> Unit,
     onDelete: () -> Unit,
     onOpenJob: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            MonospacePath(track.relativePath)
-            Text(
-                "${track.publishedAt.take(10)} · ${track.quality.label} · ${formatBytes(track.sizeBytes)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    if (compact) {
+        var menu by remember { mutableStateOf(false) }
+        val fileName = track.relativePath.substringAfterLast('/')
+        val showArtistCredit = track.artists.trim().let { credit ->
+            credit.isNotEmpty() && !credit.equals(sectionArtist, ignoreCase = true)
         }
-        if (track.jobId != null) {
-            TextButton(onClick = onOpenJob) { Text("Source job") }
+        Row(
+            modifier = modifier.padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (showArtistCredit) {
+                    Text(
+                        track.artists,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                MonospacePath(fileName)
+                Text(
+                    "${track.publishedAt.take(10)} · ${track.quality.shortLabel} · ${formatBytes(track.sizeBytes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box {
+                IconButton(
+                    onClick = { menu = true },
+                    modifier = Modifier.semantics { contentDescription = "Actions for ${track.title}" },
+                ) {
+                    Text("⋮", style = MaterialTheme.typography.titleLarge)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (track.jobId != null) {
+                        DropdownMenuItem(
+                            text = { Text("Source job") },
+                            onClick = { menu = false; onOpenJob() },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Re-download") },
+                        onClick = { menu = false; onRedownload() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        onClick = { menu = false; onDelete() },
+                    )
+                }
+            }
         }
-        TextButton(onClick = onRedownload) { Text("Re-download") }
-        TextButton(onClick = onDelete) { Text("Delete") }
+    } else {
+        Row(
+            modifier = modifier.padding(vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                MonospacePath(track.relativePath)
+                Text(
+                    "${track.publishedAt.take(10)} · ${track.quality.label} · ${formatBytes(track.sizeBytes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (track.jobId != null) {
+                    TextButton(onClick = onOpenJob) { Text("Source job") }
+                }
+                TextButton(onClick = onRedownload) { Text("Re-download") }
+                TextButton(onClick = onDelete) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
     }
 }
 

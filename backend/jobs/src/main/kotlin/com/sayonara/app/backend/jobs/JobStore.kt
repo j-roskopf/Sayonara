@@ -163,6 +163,17 @@ class JobStore(
         }
     }
 
+    fun listNonDraft(): List<JobDto> = db.withDb { database ->
+        database.jobsQueries.listNonDraftJobs().executeAsList().map { row ->
+            val tracks = database.tracksQueries.listTracks(row.id).executeAsList().map { it.toStoredTrack().dto }
+            row.toJobDto(tracks)
+        }
+    }
+
+    fun listIdsByState(state: JobState): List<String> = db.withDb { database ->
+        database.jobsQueries.listJobIdsByState(state.name).executeAsList()
+    }
+
     fun expiredDrafts(now: String = Time.nowIso()): List<String> = db.withDb {
         it.jobsQueries.listExpiredDrafts(now).executeAsList().map { row -> row.id }
     }

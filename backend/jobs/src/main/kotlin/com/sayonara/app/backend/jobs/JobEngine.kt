@@ -46,6 +46,7 @@ import io.ktor.http.HttpStatusCode
 import java.nio.file.Files
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -92,6 +93,7 @@ class JobEngine(
     var plexSyncer: PlexSyncer? = null
 
     private val controllers = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    private val stateMutex = kotlinx.coroutines.sync.Mutex()
     private val activeJob = MutableStateFlow<String?>(null)
     private val scheduler = scope.launch { schedulerLoop() }
     private var recoveryDone = false
@@ -253,10 +255,14 @@ class JobEngine(
         return store.get(jobId) ?: job.copy(state = JobState.Cancelled)
     }
 
-    suspend fun retryTrack(jobId: String, trackId: String): JobTrackDto {
+    suspend fun retryTrack(jobId: String, trackId: String): JobTrackDto = stateMutex.withLock {
         val job = store.get(jobId) ?: notFoundJob(jobId)
-        if (job.state.isTerminal) {
-            store.setState(jobId, JobState.Queued)
+        if (job.state == JobState.Draft) {
+            throw ApiException(
+                ApiErrorCodes.InvalidState,
+                "Draft jobs must be started first.",
+                HttpStatusCode.Conflict,
+            )
         }
         val stored = store.listRawTracks(jobId).firstOrNull { it.dto.id == trackId }
             ?: throw ApiException(ApiErrorCodes.NotFound, "No such track.", HttpStatusCode.NotFound)
@@ -271,33 +277,74 @@ class JobEngine(
         val updated = stored.copy(attempts = 0, dto = stored.dto.copy(state = TrackState.Pending))
         store.updateTrack(jobId, updated)
         emitTrack(jobId, updated.dto)
-        if (job.state != JobState.Running) {
-            store.setState(jobId, JobState.Queued)
-            emitJobUpdated(jobId)
-            ensureScheduler()
-        }
-        return updated.dto
+        enqueueIfIdleLocked(jobId, job.state)
+        updated.dto
     }
 
-    suspend fun retryFailed(jobId: String): JobDto {
+    suspend fun retryFailed(jobId: String): JobDto = stateMutex.withLock {
         val job = store.get(jobId) ?: notFoundJob(jobId)
+        if (job.state == JobState.Draft) {
+            throw ApiException(
+                ApiErrorCodes.InvalidState,
+                "Draft jobs must be started first.",
+                HttpStatusCode.Conflict,
+            )
+        }
         val tracks = store.listRawTracks(jobId)
         var changed = false
         tracks.forEach { stored ->
             if (stored.dto.state is TrackState.Failed) {
                 staging.clearTrack(jobId, stored.dto.id)
-                store.updateTrack(jobId, stored.copy(attempts = 0, dto = stored.dto.copy(state = TrackState.Pending)))
+                val updated = stored.copy(attempts = 0, dto = stored.dto.copy(state = TrackState.Pending))
+                store.updateTrack(jobId, updated)
+                emitTrack(jobId, updated.dto)
                 changed = true
             }
         }
-        if (!changed) return store.get(jobId) ?: job
+        val hasRunnable = changed || tracks.any { it.dto.state.isRunnable() }
+        if (!hasRunnable) return@withLock store.get(jobId) ?: job
+        enqueueIfIdleLocked(jobId, job.state)
+        store.get(jobId) ?: job
+    }
+
+    suspend fun resume(jobId: String): JobDto = stateMutex.withLock {
+        val job = store.get(jobId) ?: notFoundJob(jobId)
+        if (job.state == JobState.Draft) {
+            throw ApiException(
+                ApiErrorCodes.InvalidState,
+                "Draft jobs must be started first.",
+                HttpStatusCode.Conflict,
+            )
+        }
+        if (controllers.containsKey(jobId) || job.state == JobState.Running || job.state == JobState.Queued) {
+            ensureScheduler()
+            return@withLock job
+        }
+        val tracks = store.listRawTracks(jobId)
+        val runnable = tracks.filter { it.dto.state.isRunnable() }
+        if (runnable.isEmpty()) {
+            throw ApiException(
+                ApiErrorCodes.InvalidState,
+                "This job has no pending tracks to resume.",
+                HttpStatusCode.Conflict,
+            )
+        }
+        runnable.forEach { stored ->
+            if (stored.dto.state !== TrackState.Pending) {
+                staging.clearTrack(jobId, stored.dto.id)
+            }
+            val updated = stored.copy(attempts = 0, dto = stored.dto.copy(state = TrackState.Pending))
+            store.updateTrack(jobId, updated)
+            emitTrack(jobId, updated.dto)
+        }
         store.setState(jobId, JobState.Queued)
         emitJobUpdated(jobId)
         ensureScheduler()
-        return store.get(jobId) ?: job
+        store.get(jobId) ?: job
     }
 
-    suspend fun rematch(jobId: String, trackId: String): JobTrackDto {
+    suspend fun rematch(jobId: String, trackId: String): JobTrackDto = stateMutex.withLock {
+        val job = store.get(jobId) ?: notFoundJob(jobId)
         val stored = store.listRawTracks(jobId).firstOrNull { it.dto.id == trackId }
             ?: throw ApiException(ApiErrorCodes.NotFound, "No such track.", HttpStatusCode.NotFound)
         val state = stored.dto.state
@@ -319,16 +366,11 @@ class JobEngine(
         )
         store.updateTrack(jobId, updated)
         emitTrack(jobId, updated.dto)
-        val job = store.get(jobId) ?: notFoundJob(jobId)
-        if (job.state == JobState.AwaitingReview || job.state.isTerminal) {
-            store.setState(jobId, JobState.Queued)
-        }
-        emitJobUpdated(jobId)
-        ensureScheduler()
-        return updated.dto
+        enqueueIfIdleLocked(jobId, job.state)
+        updated.dto
     }
 
-    suspend fun review(jobId: String, trackId: String, choice: ReviewChoice): JobTrackDto {
+    suspend fun review(jobId: String, trackId: String, choice: ReviewChoice): JobTrackDto = stateMutex.withLock {
         val job = store.get(jobId) ?: notFoundJob(jobId)
         val stored = store.listRawTracks(jobId).firstOrNull { it.dto.id == trackId }
             ?: throw ApiException(ApiErrorCodes.NotFound, "No such track.", HttpStatusCode.NotFound)
@@ -387,17 +429,17 @@ class JobEngine(
         val remainingReview = store.listRawTracks(jobId)
             .any { it.dto.state is TrackState.NeedsReview }
         if (remainingReview) {
-            store.setState(jobId, JobState.AwaitingReview)
+            if (!controllers.containsKey(jobId)) {
+                store.setState(jobId, JobState.AwaitingReview)
+            }
             emitJobUpdated(jobId)
         } else {
-            store.setState(jobId, JobState.Queued)
-            emitJobUpdated(jobId)
-            ensureScheduler()
+            enqueueIfIdleLocked(jobId, job.state)
         }
-        return updated.dto
+        updated.dto
     }
 
-    suspend fun finish(jobId: String): JobDto {
+    suspend fun finish(jobId: String): JobDto = stateMutex.withLock {
         val job = store.get(jobId) ?: notFoundJob(jobId)
         if (job.state != JobState.AwaitingReview) {
             throw ApiException(
@@ -408,18 +450,16 @@ class JobEngine(
         }
         store.listRawTracks(jobId).forEach { stored ->
             if (stored.dto.state is TrackState.NeedsReview) {
-                store.updateTrack(
-                    jobId,
-                    stored.copy(dto = stored.dto.copy(state = TrackState.Skipped(SkipReason.User), candidates = emptyList())),
-                )
-                emitTrack(jobId, stored.dto.copy(state = TrackState.Skipped(SkipReason.User)))
+                val skipped = stored.dto.copy(state = TrackState.Skipped(SkipReason.User), candidates = emptyList())
+                store.updateTrack(jobId, stored.copy(dto = skipped))
+                emitTrack(jobId, skipped)
             }
         }
-        finalize(jobId)
-        return store.get(jobId) ?: job
+        finalizeLocked(jobId, store.listRawTracks(jobId).map { it.dto })
+        store.get(jobId) ?: job
     }
 
-    suspend fun delete(jobId: String) {
+    suspend fun delete(jobId: String) = stateMutex.withLock {
         val job = store.get(jobId) ?: notFoundJob(jobId)
         if (job.state == JobState.Running || job.state == JobState.Queued || controllers.containsKey(jobId)) {
             throw ApiException(
@@ -430,6 +470,45 @@ class JobEngine(
         }
         staging.clearJob(jobId)
         store.delete(jobId)
+        events.emit(ServerEvent.JobDeleted(0, jobId))
+    }
+
+    suspend fun deleteMany(ids: List<String>, states: List<JobState>): List<String> = stateMutex.withLock {
+        val forbidden = states.filter { it == JobState.Running || it == JobState.Queued }
+        if (forbidden.isNotEmpty()) {
+            throw ApiException(
+                ApiErrorCodes.InvalidState,
+                "Running or queued jobs can't be bulk deleted. Cancel them first.",
+                HttpStatusCode.Conflict,
+            )
+        }
+        val targetIds = linkedSetOf<String>()
+        ids.forEach { targetIds += it }
+        states.distinct().forEach { state ->
+            store.listIdsByState(state).forEach { targetIds += it }
+        }
+        val deleted = mutableListOf<String>()
+        targetIds.forEach { id ->
+            val job = store.get(id) ?: return@forEach
+            if (job.state == JobState.Running || job.state == JobState.Queued || controllers.containsKey(id)) {
+                return@forEach
+            }
+            staging.clearJob(id)
+            store.delete(id)
+            events.emit(ServerEvent.JobDeleted(0, id))
+            deleted += id
+        }
+        deleted
+    }
+
+    private suspend fun enqueueIfIdleLocked(jobId: String, currentState: JobState) {
+        if (!controllers.containsKey(jobId) && currentState != JobState.Running && currentState != JobState.Queued) {
+            store.setState(jobId, JobState.Queued)
+            emitJobUpdated(jobId)
+            ensureScheduler()
+        } else {
+            emitJobUpdated(jobId)
+        }
     }
 
     suspend fun runPlexSync(jobId: String): JobDto {
@@ -524,8 +603,9 @@ class JobEngine(
             }
             jobLog.info("Starting queued job {}", next.id)
             activeJob.value = next.id
-            val job = scope.launch { runJobInternal(next.id) }
+            val job = scope.launch(start = CoroutineStart.LAZY) { runJobInternal(next.id) }
             controllers[next.id] = job
+            job.start()
             job.join()
             controllers.remove(next.id)
             activeJob.value = null
@@ -537,27 +617,45 @@ class JobEngine(
     private suspend fun runJobInternal(jobId: String) {
         var cancelled = false
         try {
-            val job = store.get(jobId) ?: return
-            if (job.state != JobState.Queued) return
-            store.setState(jobId, JobState.Running)
-            emitJobUpdated(jobId)
-            val settings = settingsStore.load()
-            val concurrency = settings.downloads.concurrency.coerceIn(1, 4)
-            val tracks = store.listRawTracks(jobId)
-            val runnable = tracks.filter { stored ->
-                stored.dto.state.isRunnable()
+            val started = stateMutex.withLock {
+                val job = store.get(jobId) ?: return@withLock false
+                if (job.state != JobState.Queued) return@withLock false
+                store.setState(jobId, JobState.Running)
+                emitJobUpdated(jobId)
+                true
             }
-            coroutineScope {
-                val semaphore = Semaphore(concurrency)
-                runnable.map { stored ->
-                    async {
-                        semaphore.withPermit {
-                            processWithRetries(jobId, stored, settings)
+            if (!started) return
+            while (true) {
+                val settings = settingsStore.load()
+                val concurrency = settings.downloads.concurrency.coerceIn(1, 4)
+                val runnable = store.listRawTracks(jobId).filter { stored ->
+                    stored.dto.state.isRunnable()
+                }
+                if (runnable.isEmpty()) {
+                    val finalized = stateMutex.withLock {
+                        val fresh = store.listRawTracks(jobId)
+                        if (fresh.any { it.dto.state.isRunnable() }) {
+                            false
+                        } else {
+                            finalizeLocked(jobId, fresh.map { it.dto })
+                            controllers.remove(jobId)
+                            true
                         }
                     }
-                }.awaitAll()
+                    if (finalized) return
+                    continue
+                }
+                coroutineScope {
+                    val semaphore = Semaphore(concurrency)
+                    runnable.map { stored ->
+                        async {
+                            semaphore.withPermit {
+                                processWithRetries(jobId, stored, settings)
+                            }
+                        }
+                    }.awaitAll()
+                }
             }
-            finalize(jobId)
         } catch (cancelledException: CancellationException) {
             cancelled = true
             withContext(NonCancellable) {
@@ -769,20 +867,29 @@ class JobEngine(
         staging.clearTrack(jobId, track.id)
     }
 
-    private suspend fun finalize(jobId: String) {
-        val job = store.get(jobId) ?: return
-        val tracks = store.listRawTracks(jobId).map { it.dto }
+    private suspend fun finalizeLocked(jobId: String, tracks: List<JobTrackDto>) {
+        if (tracks.any { it.state.isRunnable() }) {
+            store.setState(jobId, JobState.Queued)
+            emitJobUpdated(jobId)
+            ensureScheduler()
+            return
+        }
         if (tracks.any { it.state is TrackState.NeedsReview }) {
             store.setState(jobId, JobState.AwaitingReview)
             emitJobUpdated(jobId)
             return
         }
         val hasFailed = tracks.any { it.state is TrackState.Failed }
+        val hasCancelled = tracks.any { it.state === TrackState.Cancelled }
         val userSkipped = tracks.any { track ->
             val state = track.state
             state is TrackState.Skipped && state.reason == SkipReason.User
         }
-        val state = if (hasFailed || userSkipped) JobState.CompletedWithIssues else JobState.Completed
+        val state = if (hasFailed || userSkipped || hasCancelled) {
+            JobState.CompletedWithIssues
+        } else {
+            JobState.Completed
+        }
         store.setState(jobId, state)
         staging.clearJob(jobId)
         emitJobUpdated(jobId)

@@ -76,6 +76,7 @@ class ServerEventBus(
 internal fun ServerEvent.withSeq(seq: Long): ServerEvent = when (this) {
     is ServerEvent.JobCreated -> copy(seq = seq)
     is ServerEvent.JobUpdated -> copy(seq = seq)
+    is ServerEvent.JobDeleted -> copy(seq = seq)
     is ServerEvent.TrackUpdated -> copy(seq = seq)
     is ServerEvent.TrackProgress -> copy(seq = seq)
     is ServerEvent.ResolveProgress -> copy(seq = seq)

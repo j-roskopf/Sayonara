@@ -7,25 +7,38 @@ import com.sayonara.app.backend.publish.StagingArea
 /** Restart recovery from SPEC §7.10 R8. */
 object JobRecovery {
     suspend fun recover(store: JobStore, staging: StagingArea) {
-        store.resumable().forEach { job ->
-            val tracks = store.listRawTracks(job.id).map { stored ->
+        store.listNonDraft().forEach { job ->
+            val rawTracks = store.listRawTracks(job.id)
+            var resetAny = false
+            rawTracks.forEach { stored ->
                 val state = stored.dto.state
-                if (state is TrackState.Downloading || state === TrackState.Tagging || state === TrackState.Publishing) {
+                if (state.isInFlight()) {
                     staging.clearTrack(job.id, stored.dto.id)
-                    stored.copy(dto = stored.dto.copy(state = TrackState.Pending))
-                } else {
-                    stored
+                    store.updateTrack(job.id, stored.copy(dto = stored.dto.copy(state = TrackState.Pending)))
+                    resetAny = true
                 }
             }
-            tracks.forEach { store.updateTrack(job.id, it) }
-            val recoveredState = if (job.state == JobState.AwaitingReview) {
-                JobState.AwaitingReview
-            } else {
-                JobState.Queued
+            when (job.state) {
+                JobState.Running, JobState.Queued -> {
+                    store.setState(job.id, JobState.Queued)
+                }
+                JobState.Completed -> {
+                    // Older builds could mark a job Completed while tracks remained Pending/in-flight.
+                    val hasUnfinished = resetAny || rawTracks.any { it.dto.state === TrackState.Pending }
+                    if (hasUnfinished) {
+                        store.setState(job.id, JobState.CompletedWithIssues)
+                    }
+                }
+                else -> Unit
             }
-            store.setState(job.id, recoveredState)
         }
         // Every staging folder belongs to work that was interrupted; the pending tracks restart cleanly.
         staging.cleanupOrphans(emptySet())
     }
+
+    private fun TrackState.isInFlight(): Boolean =
+        this === TrackState.Matching ||
+            this is TrackState.Downloading ||
+            this === TrackState.Tagging ||
+            this === TrackState.Publishing
 }

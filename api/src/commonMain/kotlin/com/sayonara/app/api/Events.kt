@@ -26,6 +26,13 @@ sealed interface ServerEvent {
     ) : ServerEvent
 
     @Serializable
+    @SerialName("jobDeleted")
+    data class JobDeleted(
+        override val seq: Long,
+        val jobId: String,
+    ) : ServerEvent
+
+    @Serializable
     @SerialName("trackUpdated")
     data class TrackUpdated(
         override val seq: Long,
@@ -78,6 +85,7 @@ val ServerEvent.eventType: String
     get() = when (this) {
         is ServerEvent.JobCreated -> "jobCreated"
         is ServerEvent.JobUpdated -> "jobUpdated"
+        is ServerEvent.JobDeleted -> "jobDeleted"
         is ServerEvent.TrackUpdated -> "trackUpdated"
         is ServerEvent.TrackProgress -> "trackProgress"
         is ServerEvent.ResolveProgress -> "resolveProgress"

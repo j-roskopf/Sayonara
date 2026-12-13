@@ -30,6 +30,12 @@ SELECT * FROM jobs WHERE updated_at > ? ORDER BY created_at DESC LIMIT ?;
 listJobsWithState:
 SELECT * FROM jobs WHERE state IN ('Running', 'Queued') ORDER BY created_at ASC;
 
+listNonDraftJobs:
+SELECT * FROM jobs WHERE state != 'Draft' ORDER BY created_at ASC;
+
+listJobIdsByState:
+SELECT id FROM jobs WHERE state = ?;
+
 listExpiredDrafts:
 SELECT * FROM jobs WHERE state = 'Draft' AND expires_at IS NOT NULL AND expires_at < ?;
 

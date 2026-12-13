@@ -1,6 +1,8 @@
 package com.sayonara.app.backend
 
 import com.sayonara.app.api.AudioQuality
+import com.sayonara.app.api.BulkDeleteJobsRequest
+import com.sayonara.app.api.BulkDeleteJobsResponse
 import com.sayonara.app.api.CsvUpload
 import com.sayonara.app.api.Health
 import com.sayonara.app.api.JobDto
@@ -98,6 +100,12 @@ fun Route.apiRoutes(services: SayonaraServices) {
             call.respond(services.engine.resolve(request.source, request.template))
         }
 
+        post("/jobs/bulk-delete") {
+            val request = call.receive<BulkDeleteJobsRequest>()
+            val deletedIds = services.engine.deleteMany(request.ids, request.states)
+            call.respond(BulkDeleteJobsResponse(deletedIds))
+        }
+
         post("/jobs") {
             val request = call.receive<com.sayonara.app.api.CreateJobRequest>()
             val job = if (request.autoStart) {
@@ -143,6 +151,10 @@ fun Route.apiRoutes(services: SayonaraServices) {
 
         post("/jobs/{id}/retry-failed") {
             call.respond(services.engine.retryFailed(call.jobId()))
+        }
+
+        post("/jobs/{id}/resume") {
+            call.respond(services.engine.resume(call.jobId()))
         }
 
         post("/jobs/{id}/finish") {

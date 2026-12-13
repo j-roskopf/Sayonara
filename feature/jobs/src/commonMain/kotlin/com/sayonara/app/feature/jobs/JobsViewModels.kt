@@ -10,6 +10,7 @@ import com.sayonara.app.api.JobTrackDto
 import com.sayonara.app.api.ReviewChoice
 import com.sayonara.app.api.TrackState
 import com.sayonara.app.data.server.JobsRepository
+import com.sayonara.app.data.server.SayonaraApiException
 import com.sayonara.app.domain.ConnectionState
 import com.sayonara.app.domain.UserMessage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,59 @@ enum class JobFilter(val label: String) {
     NeedsReview("Needs review"),
     Finished("Finished"),
 }
+
+enum class JobCleanupBucket(
+    val label: String,
+    val defaultSelected: Boolean,
+) {
+    Completed("Completed", defaultSelected = true),
+    Cancelled("Cancelled", defaultSelected = true),
+    Drafts("Drafts", defaultSelected = true),
+    FailedOrIncomplete("Failed & incomplete", defaultSelected = false),
+}
+
+val JobSummaryDto.hasStuckPending: Boolean
+    get() = state != JobState.Draft &&
+        state != JobState.Running &&
+        state != JobState.Queued &&
+        counts.unfinishedRunnable > 0
+
+val JobDto.hasStuckPending: Boolean
+    get() = state != JobState.Draft &&
+        state != JobState.Running &&
+        state != JobState.Queued &&
+        counts.unfinishedRunnable > 0
+
+val JobSummaryDto.displayState: JobState
+    get() = if (state == JobState.Completed && counts.unfinishedRunnable > 0) {
+        JobState.CompletedWithIssues
+    } else {
+        state
+    }
+
+val JobDto.displayState: JobState
+    get() = if (state == JobState.Completed && counts.unfinishedRunnable > 0) {
+        JobState.CompletedWithIssues
+    } else {
+        state
+    }
+
+val JobSummaryDto.canDelete: Boolean
+    get() = state.isTerminal || state == JobState.Draft
+
+val JobDto.canDelete: Boolean
+    get() = state.isTerminal || state == JobState.Draft
+
+fun JobSummaryDto.cleanupBucket(): JobCleanupBucket? = when (displayState) {
+    JobState.Completed -> JobCleanupBucket.Completed
+    JobState.Cancelled -> JobCleanupBucket.Cancelled
+    JobState.Draft -> JobCleanupBucket.Drafts
+    JobState.Failed, JobState.CompletedWithIssues -> JobCleanupBucket.FailedOrIncomplete
+    JobState.Running, JobState.Queued, JobState.AwaitingReview -> null
+}
+
+fun List<JobSummaryDto>.jobsForCleanup(buckets: Set<JobCleanupBucket>): List<JobSummaryDto> =
+    filter { job -> job.cleanupBucket() in buckets }
 
 data class JobsListUiState(
     val jobs: List<JobSummaryDto> = emptyList(),
@@ -57,16 +111,22 @@ class JobsListViewModel(private val jobs: JobsRepository) : ViewModel() {
 
     fun cancel(jobId: String) = action(jobId) { jobs.cancel(jobId) }
     fun retryFailed(jobId: String) = action(jobId) { jobs.retryFailed(jobId) }
+    fun resume(jobId: String) = action(jobId, ::resumeErrorMessage) { jobs.resume(jobId) }
     fun delete(jobId: String) = action(jobId) { jobs.delete(jobId) }
+    fun deleteMany(jobIds: List<String>) = action("bulk") { jobs.deleteMany(jobIds) }
     fun refresh() = viewModelScope.launch { runCatching { jobs.refresh() } }
 
-    private fun action(jobId: String, block: suspend () -> Unit) {
-        _state.update { it.copy(pendingActions = it.pendingActions + jobId) }
+    private fun action(
+        jobId: String,
+        onError: (Throwable) -> UserMessage = { UserMessage(it.message ?: "That action failed.") },
+        block: suspend () -> Unit,
+    ) {
+        _state.update { it.copy(pendingActions = it.pendingActions + jobId, error = null) }
         viewModelScope.launch {
             try {
                 block()
             } catch (error: Throwable) {
-                _state.update { it.copy(error = UserMessage(error.message ?: "That action failed.")) }
+                _state.update { it.copy(error = onError(error)) }
             } finally {
                 _state.update { it.copy(pendingActions = it.pendingActions - jobId) }
             }
@@ -134,6 +194,14 @@ class JobDetailViewModel(
         jobs.retryFailed(jobId)
         runCatching { jobs.loadJob(jobId) }
     }
+    fun resume() = jobAction(::resumeErrorMessage) {
+        jobs.resume(jobId)
+        runCatching { jobs.loadJob(jobId) }
+    }
+    fun delete(onDeleted: () -> Unit) = jobAction {
+        jobs.delete(jobId)
+        onDeleted()
+    }
     fun cancel() = jobAction { jobs.cancel(jobId) }
     fun finish() = jobAction { jobs.finish(jobId) }
     fun plexSync() = jobAction { jobs.plexSync(jobId) }
@@ -149,20 +217,37 @@ class JobDetailViewModel(
         _state.update { it.copy(reviewUrlDraft = it.reviewUrlDraft - trackId) }
     }
 
-    private fun action(key: String, block: suspend () -> Unit) {
-        _state.update { it.copy(pendingActions = it.pendingActions + key) }
+    private fun action(
+        key: String,
+        onError: (Throwable) -> UserMessage = { UserMessage(it.message ?: "That action failed.") },
+        block: suspend () -> Unit,
+    ) {
+        _state.update { it.copy(pendingActions = it.pendingActions + key, error = null) }
         viewModelScope.launch {
             try {
                 block()
             } catch (error: Throwable) {
-                _state.update { it.copy(error = UserMessage(error.message ?: "That action failed.")) }
+                _state.update { it.copy(error = onError(error)) }
             } finally {
                 _state.update { it.copy(pendingActions = it.pendingActions - key) }
             }
         }
     }
 
-    private fun jobAction(block: suspend () -> Unit) = action("job", block)
+    private fun jobAction(
+        onError: (Throwable) -> UserMessage = { UserMessage(it.message ?: "That action failed.") },
+        block: suspend () -> Unit,
+    ) = action("job", onError, block)
+}
+
+internal fun resumeErrorMessage(error: Throwable): UserMessage {
+    if (error is SayonaraApiException && (error.status == 404 || error.status == 405)) {
+        return UserMessage(
+            text = "Your Sayonara server needs to be updated to resume pending jobs.",
+            hint = "Update and restart the Sayonara server, then tap Resume again.",
+        )
+    }
+    return UserMessage(error.message ?: "Could not resume the job.")
 }
 
 val TrackState.label: String

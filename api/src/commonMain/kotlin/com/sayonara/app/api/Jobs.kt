@@ -29,6 +29,13 @@ enum class AudioQuality {
             Cbr320 -> "320 kbps"
             Cbr192 -> "192 kbps"
         }
+
+    val shortLabel: String
+        get() = when (this) {
+            V0 -> "V0 VBR"
+            Cbr320 -> "320k"
+            Cbr192 -> "192k"
+        }
 }
 
 @Serializable
@@ -185,7 +192,10 @@ data class TrackCounts(
     val skipped: Int = 0,
     val failed: Int = 0,
     val cancelled: Int = 0,
-)
+) {
+    val unfinishedRunnable: Int
+        get() = pending + matching + downloading + tagging + publishing
+}
 
 @Serializable
 data class JobTrackDto(
@@ -310,3 +320,14 @@ sealed interface ReviewChoice {
     @SerialName("skip")
     data object Skip : ReviewChoice
 }
+
+@Serializable
+data class BulkDeleteJobsRequest(
+    val ids: List<String> = emptyList(),
+    val states: List<JobState> = emptyList(),
+)
+
+@Serializable
+data class BulkDeleteJobsResponse(
+    val deletedIds: List<String> = emptyList(),
+)
