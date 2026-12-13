@@ -20,8 +20,10 @@ import platform.CoreFoundation.kCFBooleanTrue
 import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
 import platform.Foundation.NSDictionary
+import platform.Foundation.NSURL
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.create
+import platform.UIKit.UIApplication
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
@@ -138,3 +140,15 @@ actual fun initialRoutePath(): String? = null
 actual fun updateRoutePath(path: String) = Unit
 
 actual fun readsClipboardAutomatically(): Boolean = false
+
+actual fun openExternalUrl(url: String) {
+    val nsUrl = NSURL.URLWithString(url) ?: return
+    UIApplication.sharedApplication.openURL(
+        url = nsUrl,
+        options = emptyMap<Any?, Any>(),
+        completionHandler = null,
+    )
+}
+
+@OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+actual fun isDebugBuild(): Boolean = kotlin.native.Platform.isDebugBinary

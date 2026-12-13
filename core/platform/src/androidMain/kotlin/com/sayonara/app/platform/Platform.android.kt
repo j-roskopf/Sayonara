@@ -3,8 +3,11 @@ package com.sayonara.app.platform
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.core.net.toUri
 import io.ktor.client.engine.HttpClientEngine
 import java.io.File
 import java.security.KeyStore
@@ -19,6 +22,9 @@ object AndroidContextHolder {
     lateinit var application: Application
         private set
 
+    val applicationOrNull: Application?
+        get() = if (::application.isInitialized) application else null
+
     fun install(application: Application) {
         this.application = application
     }
@@ -30,7 +36,16 @@ object AndroidFilePickerHolder {
 }
 
 actual fun platformHttpClientEngine(): HttpClientEngine =
-    io.ktor.client.engine.okhttp.OkHttp.create()
+    io.ktor.client.engine.okhttp.OkHttp.create {
+        config {
+            dispatcher(
+                okhttp3.Dispatcher().apply {
+                    maxRequests = 64
+                    maxRequestsPerHost = 16
+                },
+            )
+        }
+    }
 
 actual fun isWebPlatform(): Boolean = false
 
@@ -136,3 +151,14 @@ actual fun initialRoutePath(): String? = null
 actual fun updateRoutePath(path: String) = Unit
 
 actual fun readsClipboardAutomatically(): Boolean = true
+
+actual fun openExternalUrl(url: String) {
+    val context = AndroidContextHolder.applicationOrNull ?: return
+    val intent = Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
+}
+
+actual fun isDebugBuild(): Boolean =
+    AndroidContextHolder.applicationOrNull?.applicationInfo?.flags
+        ?.let { flags -> flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 }
+        ?: false

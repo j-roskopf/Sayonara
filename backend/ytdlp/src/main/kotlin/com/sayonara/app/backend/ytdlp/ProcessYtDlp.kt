@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -32,7 +33,7 @@ import kotlin.coroutines.resume
  * ever single arguments.
  */
 data class YtDlpTimeouts(
-    val metadataMillis: Long = 120_000,
+    val metadataMillis: Long = 4 * 60_000,
     val searchMillis: Long = 60_000,
     val downloadMillis: Long = 15 * 60_000,
 )
@@ -72,8 +73,12 @@ class ProcessYtDlp(
         if (output.isEmpty()) {
             throw YtDlpErrors.classify(result.stderr)
         }
-        return runCatching { json.parseToJsonElement(output) }
+        val parsed = runCatching { json.parseToJsonElement(output) }
             .getOrElse { throw YtDlpException(YtDlpErrorKind.Unknown, "Could not parse yt-dlp metadata.") }
+        if (parsed is JsonNull) {
+            throw YtDlpErrors.classify(result.stderr)
+        }
+        return parsed
     }
 
     override suspend fun search(query: String, n: Int): List<JsonObject> {

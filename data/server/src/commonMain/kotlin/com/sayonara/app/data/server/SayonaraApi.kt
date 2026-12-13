@@ -24,6 +24,10 @@ import com.sayonara.app.api.ServerSettingsDto
 import com.sayonara.app.api.SourceInput
 import com.sayonara.app.api.StartJobRequest
 import com.sayonara.app.api.YtDlpStatus
+import com.sayonara.app.data.network.CsvUploadTimeoutMillis
+import com.sayonara.app.data.network.LongRequestTimeoutMillis
+import com.sayonara.app.data.network.YtDlpUpdateTimeoutMillis
+import com.sayonara.app.data.network.applyLongRequestTimeout
 import com.sayonara.app.data.settings.ServerConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.request.delete
@@ -73,12 +77,15 @@ class SayonaraApi(
                     },
                 )
             },
-        )
+        ) {
+            applyLongRequestTimeout(CsvUploadTimeoutMillis)
+        }
         return decode(response)
     }
 
     suspend fun resolve(source: SourceInput, template: String?): JobDto {
         val response = client.post(base() + ApiRoutes.JobsResolve) {
+            applyLongRequestTimeout(LongRequestTimeoutMillis)
             contentType(ContentType.Application.Json)
             setBody(ResolveRequest(source, template))
         }
@@ -87,6 +94,7 @@ class SayonaraApi(
 
     suspend fun createJob(request: CreateJobRequest): JobDto {
         val response = client.post(base() + ApiRoutes.Jobs) {
+            applyLongRequestTimeout(LongRequestTimeoutMillis)
             contentType(ContentType.Application.Json)
             setBody(request)
         }
@@ -124,7 +132,12 @@ class SayonaraApi(
 
     suspend fun finishJob(jobId: String): JobDto = postEmpty(ApiRoutes.finishJob(jobId))
 
-    suspend fun plexSync(jobId: String): JobDto = postEmpty(ApiRoutes.plexSync(jobId))
+    suspend fun plexSync(jobId: String): JobDto {
+        val response = client.post(base() + ApiRoutes.plexSync(jobId)) {
+            applyLongRequestTimeout(LongRequestTimeoutMillis)
+        }
+        return decode(response)
+    }
 
     suspend fun deleteJob(jobId: String) {
         val response = client.delete(base() + ApiRoutes.job(jobId))
@@ -223,6 +236,7 @@ class SayonaraApi(
 
     suspend fun updateYtDlp(force: Boolean): YtDlpStatus {
         val response = client.post(base() + ApiRoutes.YtDlpUpdate) {
+            applyLongRequestTimeout(YtDlpUpdateTimeoutMillis)
             parameter("force", force)
         }
         return decode(response)

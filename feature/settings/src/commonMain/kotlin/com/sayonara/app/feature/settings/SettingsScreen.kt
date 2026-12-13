@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,11 +47,15 @@ import com.sayonara.app.api.SecretKeys
 import com.sayonara.app.api.SecretSource
 import com.sayonara.app.domain.SettingsCategory
 import com.sayonara.app.domain.ThemePreference
+import com.sayonara.app.platform.SayonaraBuildInfo
+import com.sayonara.app.platform.openExternalUrl
 import com.sayonara.app.ui.ErrorBanner
 import com.sayonara.app.ui.PageHeader
 import com.sayonara.app.ui.SayonaraAppIcon
 import com.sayonara.app.ui.StateChip
 import com.sayonara.app.ui.SurfaceCard
+import com.sayonara.app.ui.UpdateProgressRing
+import com.sayonara.app.updates.AppUpdateState
 
 data class SettingsActions(
     val onSelectCategory: (SettingsCategory) -> Unit,
@@ -80,6 +85,8 @@ data class SettingsActions(
     val onTheme: (ThemePreference) -> Unit,
     val onReplaceToken: (String) -> Unit,
     val onDisconnect: () -> Unit,
+    val onCheckForUpdates: () -> Unit = {},
+    val onInstallUpdate: () -> Unit = {},
 )
 
 @Composable
@@ -118,6 +125,8 @@ fun SettingsRoute(viewModel: SettingsViewModel, onDisconnected: () -> Unit) {
             onTheme = viewModel::setTheme,
             onReplaceToken = viewModel::replaceToken,
             onDisconnect = { viewModel.disconnect(onDisconnected) },
+            onCheckForUpdates = viewModel::checkForUpdates,
+            onInstallUpdate = viewModel::installAvailableUpdate,
         )
     }
     SettingsScreen(state, actions)
@@ -164,7 +173,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
                 SettingsCategory.Plex -> PlexSettingsScreen(state, actions)
                 SettingsCategory.YtDlp -> YtDlpSettings(state, actions)
                 SettingsCategory.Appearance -> AppearanceSettings(state, actions)
-                SettingsCategory.About -> AboutSettings(state)
+                SettingsCategory.About -> AboutSettings(state, actions)
             }
         }
     }
@@ -526,7 +535,7 @@ private fun AppearanceSettings(state: SettingsUiState, actions: SettingsActions)
 }
 
 @Composable
-private fun AboutSettings(state: SettingsUiState) {
+private fun AboutSettings(state: SettingsUiState, actions: SettingsActions) {
     SurfaceCard {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -536,14 +545,120 @@ private fun AboutSettings(state: SettingsUiState) {
             SayonaraAppIcon(size = 28.dp)
             Text("About", style = MaterialTheme.typography.titleMedium)
         }
-        InfoRow("App", "Sayonara V1")
+        InfoRow("Client", SayonaraBuildInfo.versionName)
         InfoRow("Server", state.serverInfo?.version ?: "not connected")
+        InfoRow("Repository", "${SayonaraBuildInfo.githubOwner}/${SayonaraBuildInfo.githubRepo}")
+        Spacer(Modifier.height(6.dp))
         Text(
             "Sayonara turns Spotify, YouTube Music and ListenBrainz sources into a tagged MP3 library on your NAS.",
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+    AboutUpdateCard(
+        updateState = state.appUpdateState,
+        onCheckForUpdates = actions.onCheckForUpdates,
+        onInstallUpdate = actions.onInstallUpdate,
+    )
+    SurfaceCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Project on GitHub", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Source code, releases, and issues",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            OutlinedButton(
+                onClick = { openExternalUrl(ProjectGitHubUrl) },
+            ) {
+                Text("GitHub")
+            }
+        }
+    }
 }
+
+@Composable
+private fun AboutUpdateCard(
+    updateState: AppUpdateState,
+    onCheckForUpdates: () -> Unit,
+    onInstallUpdate: () -> Unit,
+) {
+    val checking = updateState == AppUpdateState.Checking
+    val installing = updateState as? AppUpdateState.Installing
+    val failed = updateState as? AppUpdateState.Failed
+    val subtitle = when (updateState) {
+        AppUpdateState.Idle -> "Check GitHub releases for a newer build"
+        AppUpdateState.Checking -> "Checking GitHub releases..."
+        AppUpdateState.Current -> "Sayonara is up to date"
+        is AppUpdateState.Available -> "Version ${updateState.update.versionName} is available"
+        is AppUpdateState.Installing -> updateState.message
+        is AppUpdateState.Failed -> updateState.message
+    }
+    SurfaceCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Updates", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (failed != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            when {
+                installing != null -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        UpdateProgressRing(
+                            progress = installing.progress,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        OutlinedButton(onClick = {}, enabled = false) {
+                            Text("Updating")
+                        }
+                    }
+                }
+                updateState is AppUpdateState.Available -> {
+                    Button(onClick = onInstallUpdate) {
+                        Text("Update")
+                    }
+                }
+                failed?.lastKnownUpdate != null -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onCheckForUpdates) {
+                            Text("Check")
+                        }
+                        Button(onClick = onInstallUpdate) {
+                            Text("Retry")
+                        }
+                    }
+                }
+                else -> {
+                    OutlinedButton(
+                        onClick = onCheckForUpdates,
+                        enabled = !checking,
+                    ) {
+                        Text(if (checking) "Checking" else "Check")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val ProjectGitHubUrl =
+    "https://github.com/${SayonaraBuildInfo.githubOwner}/${SayonaraBuildInfo.githubRepo}"
 
 @Composable
 private fun ReportView(report: CheckReport) {

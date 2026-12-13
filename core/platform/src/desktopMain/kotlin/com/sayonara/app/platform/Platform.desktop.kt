@@ -2,11 +2,13 @@ package com.sayonara.app.platform
 
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.cio.CIO
+import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.io.File
+import java.net.URI
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -162,3 +164,21 @@ actual fun initialRoutePath(): String? = null
 actual fun updateRoutePath(path: String) = Unit
 
 actual fun readsClipboardAutomatically(): Boolean = true
+
+actual fun openExternalUrl(url: String) {
+    val desktop = runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop() else null }.getOrNull()
+    if (desktop != null && desktop.isSupported(Desktop.Action.BROWSE)) {
+        val opened = runCatching { desktop.browse(URI(url)) }.isSuccess
+        if (opened) return
+    }
+    val os = System.getProperty("os.name").orEmpty().lowercase(Locale.US)
+    val command = when {
+        "mac" in os -> arrayOf("open", url)
+        "win" in os -> arrayOf("rundll32", "url.dll,FileProtocolHandler", url)
+        else -> arrayOf("xdg-open", url)
+    }
+    runCatching { ProcessBuilder(*command).start() }
+}
+
+actual fun isDebugBuild(): Boolean =
+    System.getProperty("sayonara.debug")?.toBooleanStrictOrNull() ?: false

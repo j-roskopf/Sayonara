@@ -38,6 +38,10 @@ case "$MODE" in
   signin) fail 1 "ERROR: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies" ;;
   unavailable) fail 1 "ERROR: Video unavailable" ;;
   ratelimit) fail 1 "ERROR: Unable to download webpage: HTTP Error 429: Too Many Requests" ;;
+  null_metadata)
+    echo "null"
+    fail 1 "ERROR: Sign in to confirm you're not a bot."
+    ;;
   timeout) sleep 30; fail 1 "ERROR: timed out" ;;
 esac
 

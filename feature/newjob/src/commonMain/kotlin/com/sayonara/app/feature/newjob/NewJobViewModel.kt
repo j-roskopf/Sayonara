@@ -22,6 +22,8 @@ import com.sayonara.app.layout.LayoutPreview
 import com.sayonara.app.layout.LayoutTemplate
 import com.sayonara.app.layout.LayoutValidationError
 import com.sayonara.app.platform.PickedFile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,6 +95,7 @@ class NewJobViewModel(
     }
 
     private var lastSharedLink: String? = null
+    private var resolveJob: Job? = null
 
     /** Returns true when the link is new (so the route should resolve it). */
     fun onSharedLink(link: String): Boolean {
@@ -169,19 +172,23 @@ class NewJobViewModel(
             _state.update { it.copy(error = UserMessage(current.templateErrors.first().message)) }
             return
         }
+        resolveJob?.cancel()
         _state.update { it.copy(resolving = true, error = null, busy = true) }
-        viewModelScope.launch {
+        resolveJob = viewModelScope.launch {
             try {
                 val job = jobs.resolve(
                     SourceInput.Text(current.input.trim()),
                     current.template,
                 )
                 applyDraft(job)
-                if (current.downloadImmediately) {
+                if (_state.value.downloadImmediately) {
+                    _state.update { it.copy(resolving = false) }
                     startDraft(onStarted)
                 } else {
                     _state.update { it.copy(resolving = false, busy = false) }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
                 _state.update {
                     it.copy(
@@ -235,9 +242,12 @@ class NewJobViewModel(
                 viewModelScope.launch { preferences.setLastTemplate(_state.value.template) }
                 _state.update { it.copy(busy = false) }
                 onStarted(job.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
                 _state.update {
                     it.copy(
+                        resolving = false,
                         busy = false,
                         error = UserMessage(error.message ?: "Could not start the job."),
                     )

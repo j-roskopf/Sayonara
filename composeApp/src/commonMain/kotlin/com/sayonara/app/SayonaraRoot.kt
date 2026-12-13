@@ -6,13 +6,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -43,10 +44,15 @@ import com.sayonara.app.platform.PlatformStorage
 import com.sayonara.app.platform.SharedLinkInbox
 import com.sayonara.app.platform.createSecureCredentialStore
 import com.sayonara.app.platform.initialRoutePath
+import com.sayonara.app.platform.isDebugBuild
 import com.sayonara.app.platform.updateRoutePath
 import com.sayonara.app.ui.SayonaraShell
 import com.sayonara.app.ui.SayonaraTheme
 import com.sayonara.app.ui.ShellDestination
+import com.sayonara.app.ui.ShellUpdateIndicator
+import com.sayonara.app.ui.UpdateInstallConfirmationDialog
+import com.sayonara.app.updates.AppUpdateState
+import kotlinx.coroutines.launch
 
 @Composable
 fun SayonaraApp(graph: AppGraph? = null) {
@@ -60,6 +66,11 @@ fun SayonaraApp(graph: AppGraph? = null) {
         actualGraph.serverConfig.load()
         actualGraph.preferences.load()
         ready = true
+    }
+    LaunchedEffect(actualGraph) {
+        if (!isDebugBuild()) {
+            actualGraph.appUpdateService.checkForUpdates()
+        }
     }
 
     SayonaraTheme(preference = theme) {
@@ -87,11 +98,17 @@ private fun AppContent(graph: AppGraph) {
     val navigator = remember { SayonaraNavigator(initialRoute) }
     val jobs by graph.jobsRepository.jobs.collectAsState()
     val connection by graph.jobsRepository.connection.collectAsState()
+    val appUpdateState by graph.appUpdateService.state.collectAsState()
+    val pendingInstallConfirmation by graph.appUpdateService.pendingInstallConfirmation.collectAsState()
+    val appScope = rememberCoroutineScope()
     val current = navigator.current
 
-    LaunchedEffect(Unit) {
+    DisposableEffect(graph) {
         if (config.isConnected) {
             graph.jobsRepository.start()
+        }
+        onDispose {
+            graph.jobsRepository.stop()
         }
     }
     LaunchedEffect(Unit) {
@@ -181,6 +198,7 @@ private fun AppContent(graph: AppGraph) {
                                 graph.serverRepository,
                                 graph.serverConfig,
                                 graph.preferences,
+                                graph.appUpdateService,
                                 com.sayonara.app.domain.SettingsCategory.entries
                                     .firstOrNull { it.routeId == route.category }
                                     ?: com.sayonara.app.domain.SettingsCategory.Server,
@@ -194,6 +212,31 @@ private fun AppContent(graph: AppGraph) {
                 }
             },
         )
+    }
+
+    val updateIndicator = when (val updateState = appUpdateState) {
+        is AppUpdateState.Available -> ShellUpdateIndicator(
+            versionName = updateState.update.versionName,
+            installing = false,
+        )
+        is AppUpdateState.Installing -> ShellUpdateIndicator(
+            versionName = updateState.update.versionName,
+            installing = true,
+            progress = updateState.progress,
+        )
+        is AppUpdateState.Failed -> updateState.lastKnownUpdate?.let { update ->
+            ShellUpdateIndicator(
+                versionName = update.versionName,
+                installing = false,
+            )
+        }
+        AppUpdateState.Idle,
+        AppUpdateState.Checking,
+        AppUpdateState.Current,
+        -> null
+    }
+    val onInstallUpdate: () -> Unit = {
+        appScope.launch { graph.appUpdateService.installAvailableUpdate() }
     }
 
     if (current == SayonaraRoute.Connect) {
@@ -211,8 +254,18 @@ private fun AppContent(graph: AppGraph) {
             reviewCount = reviewCount,
             connection = connection,
             onNavigate = navigate,
+            updateIndicator = updateIndicator,
+            onInstallUpdate = onInstallUpdate,
         ) {
             NavHost()
         }
+    }
+
+    pendingInstallConfirmation?.let { update ->
+        UpdateInstallConfirmationDialog(
+            versionName = update.versionName,
+            onDismiss = { graph.appUpdateService.respondToInstallConfirmation(false) },
+            onConfirm = { graph.appUpdateService.respondToInstallConfirmation(true) },
+        )
     }
 }

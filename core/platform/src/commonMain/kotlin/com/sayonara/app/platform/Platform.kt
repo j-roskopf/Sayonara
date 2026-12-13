@@ -38,3 +38,7 @@ expect fun readsClipboardAutomatically(): Boolean
 expect fun initialRoutePath(): String?
 
 expect fun updateRoutePath(path: String)
+
+expect fun openExternalUrl(url: String)
+
+expect fun isDebugBuild(): Boolean

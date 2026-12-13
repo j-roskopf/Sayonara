@@ -62,6 +62,15 @@ class YtDlpTest {
     }
 
     @Test
+    fun `null dump json output classifies stderr instead of returning JsonNull`() = runTest {
+        val fake = fake("null_metadata")
+        val error = assertFailsWith<YtDlpException> {
+            ytDlp(fake).dumpJson("https://www.youtube.com/playlist?list=OLAK5uy_test")
+        }
+        assertEquals(YtDlpErrorKind.SignInRequired, error.kind)
+    }
+
+    @Test
     fun `downloads an mp3 and reports progress`() = runTest {
         val fake = fake()
         val outDir = Files.createTempDirectory("download")

@@ -7,6 +7,8 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.sse.SSE
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.json.json
@@ -42,6 +44,26 @@ fun createSayonaraHttpClient(
     )
 }
 
-fun HttpClient.configureLongRequest(timeoutMillis: Long = 6 * 60 * 1000L) {
-    // Ktor's per-request timeout is applied by callers that need it.
+fun createPublicHttpClient(
+    engine: HttpClientEngine = platformHttpClientEngine(),
+): HttpClient = HttpClient(engine) {
+    install(ContentNegotiation) {
+        json(SayonaraJson)
+    }
+    install(HttpTimeout) {
+        requestTimeoutMillis = 30_000
+        connectTimeoutMillis = 10_000
+        socketTimeoutMillis = 60_000
+    }
+}
+
+const val LongRequestTimeoutMillis: Long = 6 * 60 * 1000L
+const val CsvUploadTimeoutMillis: Long = 2 * 60 * 1000L
+const val YtDlpUpdateTimeoutMillis: Long = 11 * 60 * 1000L
+
+fun HttpRequestBuilder.applyLongRequestTimeout(timeoutMillis: Long = LongRequestTimeoutMillis) {
+    timeout {
+        requestTimeoutMillis = timeoutMillis
+        socketTimeoutMillis = timeoutMillis
+    }
 }

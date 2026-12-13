@@ -50,6 +50,8 @@ fun SayonaraShell(
     reviewCount: Int,
     connection: ConnectionState,
     onNavigate: (ShellDestination) -> Unit,
+    updateIndicator: ShellUpdateIndicator? = null,
+    onInstallUpdate: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints {
@@ -61,7 +63,7 @@ fun SayonaraShell(
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .background(MaterialTheme.colorScheme.background),
             ) {
-                Sidebar(current, runningCount, reviewCount, connection, onNavigate)
+                Sidebar(current, runningCount, reviewCount, connection, onNavigate, updateIndicator, onInstallUpdate)
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     if (connection != ConnectionState.Connected) {
                         ConnectionBanner(connection)
@@ -80,7 +82,7 @@ fun SayonaraShell(
                     ConnectionBanner(connection)
                 }
                 Box(Modifier.weight(1f)) { content() }
-                BottomBar(current, runningCount, reviewCount, onNavigate)
+                BottomBar(current, runningCount, reviewCount, updateIndicator != null, onNavigate)
             }
         }
     }
@@ -93,6 +95,8 @@ private fun Sidebar(
     reviewCount: Int,
     connection: ConnectionState,
     onNavigate: (ShellDestination) -> Unit,
+    updateIndicator: ShellUpdateIndicator? = null,
+    onInstallUpdate: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -103,7 +107,7 @@ private fun Sidebar(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -111,7 +115,44 @@ private fun Sidebar(
             Text(
                 text = "Sayonara",
                 style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.weight(1f),
             )
+            if (updateIndicator != null) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(
+                            SayonaraUpdateBlue.copy(alpha = if (updateIndicator.installing) 0.10f else 0.16f),
+                        )
+                        .clickable(
+                            enabled = !updateIndicator.installing,
+                            onClickLabel = "Update to ${updateIndicator.versionName}",
+                            onClick = onInstallUpdate,
+                        )
+                        .semantics {
+                            contentDescription = if (updateIndicator.installing) {
+                                "Updating to ${updateIndicator.versionName}"
+                            } else {
+                                "Update available: ${updateIndicator.versionName}"
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (updateIndicator.installing) {
+                        UpdateProgressRing(
+                            progress = updateIndicator.progress,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    } else {
+                        Text(
+                            text = "↓",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = SayonaraUpdateBlue,
+                        )
+                    }
+                }
+            }
         }
         Text(
             text = "NAS music downloader",
@@ -163,6 +204,7 @@ private fun BottomBar(
     current: ShellDestination?,
     runningCount: Int,
     reviewCount: Int,
+    hasUpdate: Boolean,
     onNavigate: (ShellDestination) -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
@@ -180,6 +222,7 @@ private fun BottomBar(
                     ShellDestination.Jobs -> runningCount + reviewCount
                     else -> 0
                 }
+                val showUpdateDot = hasUpdate && destination == ShellDestination.Settings
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
@@ -200,6 +243,14 @@ private fun BottomBar(
                             Badge(modifier = Modifier.align(Alignment.TopEnd).size(14.dp)) {
                                 Text(badge.toString(), style = MaterialTheme.typography.labelSmall)
                             }
+                        } else if (showUpdateDot) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(SayonaraUpdateBlue),
+                            )
                         }
                     }
                     Text(
