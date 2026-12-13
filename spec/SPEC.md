@@ -543,7 +543,7 @@ R5. **`.github/workflows/pr-checks.yml`**:
   - an iOS simulator build and `iosSimulatorArm64Test` on macOS;
   - a Docker build with the Wasm bundle, then a container smoke run: start it, curl health, then run the Playwright e2e against the container with `SAYONARA_YTDLP_PATH` pointing at the bundled fake;
   - upload Roborazzi/Playwright reports when they fail.
-R6. **`.github/workflows/release.yml`**: on push to `main` (or manual with a version input), compute the version as Phoebe does (`sayonara.versionName`/`versionCode` in `gradle.properties`), build the Wasm bundle, then build and push `ghcr.io/j-roskopf/sayonara:{version}` and `:latest` for `linux/amd64` and `linux/arm64`, and create a GitHub release with notes. No native installers.
+R6. **`.github/workflows/release.yml`**: on push to `main` (or manual with a version input), compute the version from the current UTC time (`YYYY.MM.DD.HHMM`), build the Wasm bundle, then build and push `ghcr.io/j-roskopf/sayonara:{version}` and `:latest` for `linux/amd64` and `linux/arm64`, and create a GitHub release with notes. Native installers are built by the same workflow.
 
 AC1. CI passes on a PR that only touches docs (the whole matrix runs). Docker smoke step passes.
 AC2. *(manual)* `docker compose up` on TrueNAS: the token is shown in the logs, files land with PUID:PGID ownership and the umask applied.

@@ -4,14 +4,21 @@ import org.gradle.api.tasks.testing.Test
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-val sayonaraVersionName = providers.gradleProperty("sayonara.versionName")
-    .orElse(providers.environmentVariable("SAYONARA_VERSION_NAME"))
+// Environment wins so CI can inject the release version; gradle.properties is the local default.
+val sayonaraVersionName = providers.environmentVariable("SAYONARA_VERSION_NAME")
+    .orElse(providers.gradleProperty("sayonara.versionName"))
     .orElse("1.0.0")
 
-val sayonaraVersionCode = providers.gradleProperty("sayonara.versionCode")
-    .orElse(providers.environmentVariable("SAYONARA_VERSION_CODE"))
+val sayonaraVersionCode = providers.environmentVariable("SAYONARA_VERSION_CODE")
+    .orElse(providers.gradleProperty("sayonara.versionCode"))
     .map(String::toInt)
     .orElse(1)
+
+// Installer bundle version. Windows MSI caps the fields at MAJOR/MINOR <= 255 and
+// BUILD <= 65535, so this stays coarse (hour granularity); the tag carries the minute.
+val sayonaraPackageVersion = providers.environmentVariable("SAYONARA_PACKAGE_VERSION")
+    .orElse(providers.gradleProperty("sayonara.packageVersion"))
+    .orElse("1.0.1")
 
 val desktopJavaLauncher = javaToolchains.launcherFor {
     languageVersion.set(JavaLanguageVersion.of(22))
@@ -213,7 +220,7 @@ compose.desktop {
                 "jdk.unsupported",
             )
             packageName = "Sayonara"
-            packageVersion = "1.0.${sayonaraVersionCode.get()}"
+            packageVersion = sayonaraPackageVersion.get()
             macOS {
                 bundleID = "com.sayonara.app"
                 iconFile.set(project.file("src/desktopMain/resources/icons/sayonara.icns"))
@@ -229,7 +236,7 @@ compose.desktop {
             }
             windows {
                 iconFile.set(project.file("src/desktopMain/resources/icons/sayonara.ico"))
-                msiPackageVersion = "1.0.${sayonaraVersionCode.get()}"
+                msiPackageVersion = sayonaraPackageVersion.get()
                 upgradeUuid = "7C4A9D4F-77E5-4C4A-9C43-0F5E7BD0C7A1"
             }
             linux {

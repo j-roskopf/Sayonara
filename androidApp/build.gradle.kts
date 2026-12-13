@@ -1,9 +1,9 @@
-val sayonaraVersionName = providers.gradleProperty("sayonara.versionName")
-    .orElse(providers.environmentVariable("SAYONARA_VERSION_NAME"))
+val sayonaraVersionName = providers.environmentVariable("SAYONARA_VERSION_NAME")
+    .orElse(providers.gradleProperty("sayonara.versionName"))
     .orElse("1.0.0")
 
-val sayonaraVersionCode = providers.gradleProperty("sayonara.versionCode")
-    .orElse(providers.environmentVariable("SAYONARA_VERSION_CODE"))
+val sayonaraVersionCode = providers.environmentVariable("SAYONARA_VERSION_CODE")
+    .orElse(providers.gradleProperty("sayonara.versionCode"))
     .map(String::toInt)
     .orElse(1)
 

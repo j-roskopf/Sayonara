@@ -27,7 +27,14 @@ servers and `backend/testing/fake-yt-dlp`; the Docker smoke run points
 
 Runs on a push to `main` (or manually with a version input):
 
-1. Computes the version from `gradle.properties` (`sayonara.versionName` / `sayonara.versionCode`).
+1. Computes the version from the current UTC time as `YYYY.MM.DD.HHMM` (e.g. `2026.12.13.1142`),
+   so every push to `main` gets a unique release tag. The manual `version` input overrides the
+   name. Alongside it the job derives:
+   - `version_code`: minutes since the Unix epoch, used as the Android `versionCode`.
+   - `package_version`: `1.<yy>.<dayOfYear * 24 + hour>` for the DMG/MSI/DEB bundle version, since
+     Windows MSI only allows `MAJOR.MINOR.BUILD` with `MAJOR`/`MINOR` ≤ 255 and `BUILD` ≤ 65535.
+   `gradle.properties` holds the local build defaults; the workflow passes the computed values via
+   `SAYONARA_VERSION_NAME`, `SAYONARA_VERSION_CODE` and `SAYONARA_PACKAGE_VERSION`.
 2. Builds the Wasm bundle and backend distribution once on `ubuntu-latest`, then builds native
    `linux/amd64` (`ubuntu-latest`) and `linux/arm64` (`ubuntu-24.04-arm`) images in parallel with
    Buildx GHA layer caching and merges them into `ghcr.io/j-roskopf/sayonara:{version}` and
