@@ -1,0 +1,84 @@
+# Gradle & Kotlin
+.gradle/
+build/
+**/build/
+.kotlin/
+local.properties
+*.hprof
+
+# IDEs & editors
+.idea/
+*.iml
+.vscode/
+*.swp
+*~
+
+# Android
+.cxx/
+captures/
+.navigation/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# iOS & macOS / Xcode
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+*.xcarchive
+*.ipa
+*.dSYM.zip
+*.dSYM
+iosApp/build/
+iosApp/Configuration/Local.xcconfig
+
+# Desktop installers
+*.dmg
+*.pkg
+*.msi
+*.exe
+*.deb
+*.rpm
+*.AppImage
+
+# Signing keys, certificates, profiles & secrets
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.p8
+*.cer
+*.crt
+*.key
+*.pem
+*.mobileprovision
+*.certSigningRequest
+*.pepk
+signing.properties
+key.properties
+.env
+.env.*
+cookies.txt
+*.cookies.txt
+
+# Node, Playwright & E2E
+node_modules/
+test-results/
+playwright-report/
+web-tests/screenshots/**/__diff_output__/
+web-tests/debug-*.png
+.e2e-run/
+
+# Local runtime, Docker & CI scratch
+/config/
+.dev/
+.dev-docker/
+.docker-test/
+ci-lib/
+ci-stage/
+ci-config/
+
+# Local tooling
+.andy/
