@@ -13,19 +13,6 @@ umask "$UMASK"
 
 echo "sayonara: starting (puid=$PUID pgid=$PGID umask=$UMASK)"
 
-if [ "$(id -u)" = "0" ]; then
-    if ! getent group "$PGID" >/dev/null 2>&1; then
-        groupadd -K GID_MIN=1 -K GID_MAX=2147483647 -g "$PGID" sayonara
-    fi
-    if ! getent passwd "$PUID" >/dev/null 2>&1; then
-        useradd -K UID_MIN=1 -K UID_MAX=2147483647 -u "$PUID" -g "$PGID" -M -d /tmp -s /usr/sbin/nologin sayonara
-    fi
-
-    # Never recursively chown /music. Only the directories the server owns.
-    mkdir -p /config /staging
-    chown -R "$PUID:$PGID" /config /staging /opt/yt-dlp 2>/dev/null || true
-fi
-
 run_as_app() {
     if [ "$(id -u)" = "0" ]; then
         gosu "$PUID:$PGID" "$@"
@@ -33,6 +20,28 @@ run_as_app() {
         "$@"
     fi
 }
+
+if [ "$(id -u)" = "0" ]; then
+    if ! getent group "$PGID" >/dev/null 2>&1; then
+        groupadd -K GID_MIN=1 -K GID_MAX=2147483647 -g "$PGID" sayonara
+    fi
+    if ! getent passwd "$PUID" >/dev/null 2>&1; then
+        useradd -l -K UID_MIN=1 -K UID_MAX=2147483647 -u "$PUID" -g "$PGID" -M -d /tmp -s /usr/sbin/nologin sayonara
+    fi
+
+    # Never recursively chown /music. Only fix ownership on server-owned dirs when needed;
+    # /opt/yt-dlp is pre-owned and writable in the image to avoid a multi-thousand-file
+    # overlayfs copy-up on every container start.
+    mkdir -p /config /staging
+    for dir in /config /staging; do
+        find "$dir" -xdev \( ! -user "$PUID" -o ! -group "$PGID" \) \
+            -exec chown "$PUID:$PGID" {} + 2>/dev/null || true
+    done
+    if [ -d /opt/yt-dlp ] && ! run_as_app test -w /opt/yt-dlp; then
+        echo "sayonara: adjusting permissions on /opt/yt-dlp..."
+        chown -R "$PUID:$PGID" /opt/yt-dlp 2>/dev/null || true
+    fi
+fi
 
 # Best-effort startup update, exactly like MDL. A failure keeps the current binary.
 case "$(printf '%s' "$AUTO_UPDATE" | tr '[:upper:]' '[:lower:]')" in
