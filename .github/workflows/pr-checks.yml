@@ -138,8 +138,18 @@ jobs:
         with:
           node-version: "22"
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :composeApp:wasmJsBrowserDistribution --console=plain
-      - run: docker build -f backend/Dockerfile -t sayonara:ci .
+      - name: Build server and web artifacts
+        run: ./gradlew :composeApp:wasmJsBrowserDistribution :backend:app:installDist --console=plain
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          load: true
+          tags: sayonara:ci
+          cache-from: type=gha,scope=docker-amd64
+          cache-to: type=gha,mode=max,scope=docker-amd64
       - name: Smoke run the container
         run: |
           mkdir -p ci-lib ci-stage ci-config
