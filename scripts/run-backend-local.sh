@@ -20,6 +20,19 @@ if [ -f "$WEB/index.html" ]; then
   export SAYONARA_WEB_DIR="$WEB"
 fi
 
+if curl -fsS "http://localhost:${SAYONARA_PORT}/api/health" >/dev/null 2>&1; then
+  echo "A Sayonara server is already responding on port ${SAYONARA_PORT}."
+  echo "Stop it first (for Docker: docker rm -f sayonara-dev), or choose another port:"
+  echo "  SAYONARA_PORT=8082 ./scripts/run-backend-local.sh"
+  exit 1
+fi
+if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:"${SAYONARA_PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "Port ${SAYONARA_PORT} is already in use by another process:"
+  lsof -nP -iTCP:"${SAYONARA_PORT}" -sTCP:LISTEN | sed 's/^/  /'
+  echo "Set SAYONARA_PORT to another port, for example: SAYONARA_PORT=8082 ./scripts/run-backend-local.sh"
+  exit 1
+fi
+
 echo "Sayonara backend: http://localhost:${SAYONARA_PORT}"
 echo "API token:        ${SAYONARA_API_TOKEN}"
 echo "Library:          ${SAYONARA_LIBRARY_DIR}"
