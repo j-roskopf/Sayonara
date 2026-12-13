@@ -24,6 +24,8 @@ import com.sayonara.app.layout.LayoutPreview
 import com.sayonara.app.layout.LayoutTemplate
 import com.sayonara.app.layout.LayoutValidationError
 import com.sayonara.app.platform.updateRoutePath
+import com.sayonara.app.updates.AppUpdateService
+import com.sayonara.app.updates.AppUpdateState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +48,7 @@ data class SettingsUiState(
     val templateErrors: List<LayoutValidationError> = emptyList(),
     val previewRows: List<com.sayonara.app.layout.PreviewRow> = emptyList(),
     val theme: ThemePreference = ThemePreference.System,
+    val appUpdateState: AppUpdateState = AppUpdateState.Idle,
 )
 
 class SettingsViewModel(
@@ -53,10 +56,15 @@ class SettingsViewModel(
     private val server: ServerRepository,
     private val config: ServerConfig,
     private val preferences: LocalPreferences,
+    private val updates: AppUpdateService,
     initialCategory: SettingsCategory = SettingsCategory.Server,
 ) : ViewModel() {
     private val _state = MutableStateFlow(
-        SettingsUiState(category = initialCategory, theme = preferences.theme.value),
+        SettingsUiState(
+            category = initialCategory,
+            theme = preferences.theme.value,
+            appUpdateState = updates.state.value,
+        ),
     )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
@@ -82,6 +90,11 @@ class SettingsViewModel(
         }
         viewModelScope.launch {
             server.info.collect { info -> _state.update { it.copy(serverInfo = info) } }
+        }
+        viewModelScope.launch {
+            updates.state.collect { updateState ->
+                _state.update { it.copy(appUpdateState = updateState) }
+            }
         }
         load()
     }
@@ -238,6 +251,20 @@ class SettingsViewModel(
         viewModelScope.launch {
             server.disconnect()
             onDisconnected()
+        }
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            updates.checkForUpdates()
+        }
+    }
+
+    fun installAvailableUpdate() {
+        viewModelScope.launch {
+            updates.installAvailableUpdate { statusMessage ->
+                _state.update { it.copy(message = statusMessage) }
+            }
         }
     }
 

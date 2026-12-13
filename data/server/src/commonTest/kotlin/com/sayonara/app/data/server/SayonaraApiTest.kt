@@ -1,15 +1,21 @@
 package com.sayonara.app.data.server
 
 import com.sayonara.app.api.AudioQuality
+import com.sayonara.app.api.CreateJobRequest
 import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
 import com.sayonara.app.api.ReviewChoice
 import com.sayonara.app.api.SayonaraJson
 import com.sayonara.app.api.ServerSettingsDto
+import com.sayonara.app.api.SourceInput
 import com.sayonara.app.api.StartJobRequest
+import com.sayonara.app.data.network.LongRequestTimeoutMillis
+import com.sayonara.app.data.network.YtDlpUpdateTimeoutMillis
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutCapability
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -39,6 +45,11 @@ class SayonaraApiTest {
         }) {
             install(io.ktor.client.plugins.contentnegotiation.ContentNegotiation) {
                 json(SayonaraJson)
+            }
+            install(HttpTimeout) {
+                requestTimeoutMillis = 30_000
+                connectTimeoutMillis = 10_000
+                socketTimeoutMillis = 60_000
             }
         }
         return SayonaraApi(client) { "https://server.test" }
@@ -125,5 +136,33 @@ class SayonaraApiTest {
         ).listJobs(limit = 50)
         assertEquals(1, page.items.size)
         assertEquals("50", page.nextCursor)
+    }
+
+    @Test
+    fun `long running endpoints override the default 30s client timeout`() = runTest {
+        val resolveApi = api(jobJson)
+        resolveApi.resolve(SourceInput.Text("https://music.youtube.com/playlist?list=OLAK5uy_test"), null)
+        val resolveTimeout = requests.last().getCapabilityOrNull(HttpTimeoutCapability)
+        assertEquals(LongRequestTimeoutMillis, resolveTimeout?.requestTimeoutMillis)
+        assertEquals(LongRequestTimeoutMillis, resolveTimeout?.socketTimeoutMillis)
+
+        resolveApi.createJob(CreateJobRequest(SourceInput.Text("spotify:album:1"), autoStart = true))
+        val createTimeout = requests.last().getCapabilityOrNull(HttpTimeoutCapability)
+        assertEquals(LongRequestTimeoutMillis, createTimeout?.requestTimeoutMillis)
+        assertEquals(LongRequestTimeoutMillis, createTimeout?.socketTimeoutMillis)
+
+        resolveApi.plexSync("job-1")
+        val plexTimeout = requests.last().getCapabilityOrNull(HttpTimeoutCapability)
+        assertEquals(LongRequestTimeoutMillis, plexTimeout?.requestTimeoutMillis)
+        assertEquals(LongRequestTimeoutMillis, plexTimeout?.socketTimeoutMillis)
+
+        api("""{"version":"2026.12.13","updating":false}""").updateYtDlp(force = false)
+        val updateTimeout = requests.last().getCapabilityOrNull(HttpTimeoutCapability)
+        assertEquals(YtDlpUpdateTimeoutMillis, updateTimeout?.requestTimeoutMillis)
+        assertEquals(YtDlpUpdateTimeoutMillis, updateTimeout?.socketTimeoutMillis)
+
+        resolveApi.getJob("job-1")
+        val getJobTimeout = requests.last().getCapabilityOrNull(HttpTimeoutCapability)
+        assertEquals(30_000L, getJobTimeout?.requestTimeoutMillis)
     }
 }

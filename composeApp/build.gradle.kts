@@ -112,6 +112,7 @@ kotlin {
             implementation(project(":data:network"))
             implementation(project(":data:server"))
             implementation(project(":data:settings"))
+            implementation(project(":data:updates"))
             implementation(project(":domain"))
             implementation(project(":feature:connect"))
             implementation(project(":feature:newjob"))
@@ -249,8 +250,10 @@ compose.desktop {
 
 tasks.withType<JavaExec>().configureEach {
     javaLauncher.set(desktopJavaLauncher)
+    systemProperty("sayonara.debug", "true")
 }
 
 tasks.withType<Test>().configureEach {
     javaLauncher.set(desktopJavaLauncher)
+    systemProperty("sayonara.debug", "true")
 }

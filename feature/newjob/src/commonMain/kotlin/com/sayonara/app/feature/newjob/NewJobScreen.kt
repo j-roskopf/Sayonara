@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,17 +91,19 @@ fun NewJobRoute(
 ) {
     val state by viewModel.state.collectAsState()
 
-    LaunchedEffect(Unit) {
+    val latestOnJobStarted by rememberUpdatedState(onJobStarted)
+
+    LaunchedEffect(viewModel) {
         viewModel.load()
         if (readsClipboardAutomatically()) {
             viewModel.setClipboardSuggestion(readClipboardText())
         }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(viewModel) {
         SharedLinkInbox.links.collect { link ->
             if (viewModel.onSharedLink(link)) {
                 // Share targets resolve immediately; Download immediately starts it from resolve().
-                viewModel.resolve(onJobStarted)
+                viewModel.resolve(latestOnJobStarted)
             }
         }
     }

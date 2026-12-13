@@ -12,6 +12,7 @@ kotlin {
                 implementation(project(":data:network"))
                 implementation(project(":data:server"))
                 implementation(project(":data:settings"))
+                implementation(project(":data:updates"))
                 implementation(project(":navigation"))
                 implementation(project(":feature:connect"))
                 implementation(project(":feature:newjob"))

@@ -1,5 +1,6 @@
 package com.sayonara.app.di
 
+import com.sayonara.app.data.network.createPublicHttpClient
 import com.sayonara.app.data.network.createSayonaraHttpClient
 import com.sayonara.app.data.server.JobsRepository
 import com.sayonara.app.data.server.LibraryRepository
@@ -10,6 +11,10 @@ import com.sayonara.app.data.settings.LocalPreferences
 import com.sayonara.app.data.settings.ServerConfig
 import com.sayonara.app.platform.PlatformStorage
 import com.sayonara.app.platform.SecureCredentialStore
+import com.sayonara.app.updates.AppUpdateService
+import com.sayonara.app.updates.GitHubReleaseUpdateRepository
+import com.sayonara.app.updates.PlatformUpdateInstaller
+import com.sayonara.app.updates.createPlatformUpdateInstaller
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.DependencyGraph
@@ -69,6 +74,20 @@ interface SayonaraAppProviders {
     @SingleIn(AppScope::class)
     fun provideServerRepository(api: SayonaraApi, config: ServerConfig): ServerRepository =
         ServerRepository(api, config)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideUpdateInstaller(): PlatformUpdateInstaller = createPlatformUpdateInstaller()
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideUpdateRepository(
+        installer: PlatformUpdateInstaller,
+    ): GitHubReleaseUpdateRepository =
+        GitHubReleaseUpdateRepository(
+            httpClient = createPublicHttpClient(),
+            installer = installer,
+        )
 }
 
 @DependencyGraph(AppScope::class)
@@ -81,6 +100,7 @@ interface AppGraph : SayonaraAppProviders {
     val settingsRepository: SettingsRepository
     val libraryRepository: LibraryRepository
     val serverRepository: ServerRepository
+    val appUpdateService: AppUpdateService
 
     @DependencyGraph.Factory
     fun interface Factory {

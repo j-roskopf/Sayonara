@@ -11,6 +11,7 @@ kotlin {
                 implementation(project(":core:platform"))
                 implementation(project(":data:server"))
                 implementation(project(":data:settings"))
+                implementation(project(":data:updates"))
             }
         }
         commonTest {

@@ -108,3 +108,26 @@ private external fun jsInitialPath(): String
 private external fun jsReplacePath(path: String)
 
 actual fun readsClipboardAutomatically(): Boolean = true
+
+actual fun openExternalUrl(url: String) {
+    jsOpenExternalUrl(url)
+}
+
+actual fun isDebugBuild(): Boolean = jsIsDebugBuild()
+
+@JsFun("(url) => { try { globalThis.open(url, '_blank', 'noopener,noreferrer'); } catch (e) {} }")
+private external fun jsOpenExternalUrl(url: String)
+
+@JsFun(
+    """
+    () => {
+      if (typeof globalThis.SAYONARA_DEBUG === 'boolean') return globalThis.SAYONARA_DEBUG;
+      if (typeof location !== 'undefined') {
+        const host = location.hostname;
+        if (host === 'localhost' || host === '127.0.0.1') return true;
+      }
+      return false;
+    }
+    """,
+)
+private external fun jsIsDebugBuild(): Boolean
