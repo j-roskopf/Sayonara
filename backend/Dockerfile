@@ -13,7 +13,9 @@ RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh \
 
 RUN python3 -m venv /opt/yt-dlp \
     && /opt/yt-dlp/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/yt-dlp/bin/pip install --no-cache-dir "yt-dlp[default]"
+    && /opt/yt-dlp/bin/pip install --no-cache-dir "yt-dlp[default]" \
+    && chown -R 568:568 /opt/yt-dlp \
+    && chmod -R a+rwX /opt/yt-dlp
 
 COPY backend/app/build/install/sayonara-server/ /app/
 COPY composeApp/build/dist/wasmJs/productionExecutable/ /app/web/
@@ -35,7 +37,7 @@ ENV SAYONARA_PORT=8080 \
 VOLUME ["/music", "/staging", "/config"]
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=5 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=5 \
     CMD curl -fsS http://127.0.0.1:${SAYONARA_PORT}/api/health || exit 1
 
 ENTRYPOINT ["/entrypoint.sh"]
