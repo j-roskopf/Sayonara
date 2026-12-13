@@ -41,7 +41,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "22"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the web bundle
         run: ./gradlew :composeApp:wasmJsBrowserDistribution --console=plain
@@ -87,10 +86,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "22"
-      - uses: android-actions/setup-android@v3
-        if: steps.check.outputs.ready == 'true'
       - uses: gradle/actions/setup-gradle@v4
         if: steps.check.outputs.ready == 'true'
+      - name: Accept Android SDK licenses
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1)
+          if [ -n "$SDKMANAGER" ]; then yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true; fi
       - name: Decode Android keystore
         if: steps.check.outputs.ready == 'true'
         env:
@@ -129,7 +131,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "22"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - name: Import macOS signing certificate
         id: sign
@@ -218,7 +219,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "22"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - name: Package Windows MSI
         env:
@@ -271,7 +271,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "22"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Linux packaging tools
         run: |

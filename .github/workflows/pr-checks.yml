@@ -22,7 +22,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "22"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - name: Test (Unix)
         if: runner.os != 'Windows'
@@ -39,7 +38,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "22"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :backend:app:test --console=plain
       - uses: actions/upload-artifact@v4
@@ -56,7 +54,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "22"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :composeApp:wasmJsBrowserTest --console=plain
 
@@ -68,8 +65,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "22"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
+      - name: Accept Android SDK licenses
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1)
+          if [ -n "$SDKMANAGER" ]; then yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true; fi
       - run: ./gradlew testAndroidHostTest :androidApp:assembleDebug --console=plain
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -87,8 +87,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "22"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
+      - name: Accept Android SDK licenses
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1)
+          if [ -n "$SDKMANAGER" ]; then yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true; fi
       - run: ./gradlew verifyRoborazziDesktop verifyRoborazziAndroidHostTest --console=plain
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -134,7 +137,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :composeApp:wasmJsBrowserDistribution --console=plain
       - run: docker build -f backend/Dockerfile -t sayonara:ci .
