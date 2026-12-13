@@ -164,15 +164,36 @@ fun DownloadedScreen(state: LibraryUiState, actions: DownloadedActions) {
                 EmptyMessage("Nothing published yet.")
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    items(state.tracks, key = { it.id }) { track ->
-                        DownloadedRow(
-                            track = track,
-                            onRedownload = { actions.onRedownload(track.id) },
-                            onDelete = { deleteTarget = track },
-                            onOpenJob = { track.jobId?.let(actions.onOpenJob) },
-                        )
-                        HorizontalDivider()
-                    }
+                    state.tracks
+                        .groupBy { it.artists.ifBlank { "Unknown Artist" } }
+                        .entries
+                        .sortedBy { it.key.lowercase() }
+                        .forEach { (artist, artistTracks) ->
+                            item(key = "artist-$artist") {
+                                ArtistHeader(artist, artistTracks)
+                            }
+                            artistTracks
+                                .groupBy { it.album?.trim()?.takeIf(String::isNotEmpty) ?: "Unknown Album" }
+                                .entries
+                                .sortedBy { it.key.lowercase() }
+                                .forEach { (album, albumTracks) ->
+                                    item(key = "album-$artist-$album") {
+                                        AlbumHeader(album, albumTracks)
+                                    }
+                                    items(
+                                        albumTracks.sortedBy { it.relativePath },
+                                        key = { it.id },
+                                    ) { track ->
+                                        DownloadedRow(
+                                            track = track,
+                                            onRedownload = { actions.onRedownload(track.id) },
+                                            onDelete = { deleteTarget = track },
+                                            onOpenJob = { track.jobId?.let(actions.onOpenJob) },
+                                        )
+                                        HorizontalDivider()
+                                    }
+                                }
+                        }
                 }
             }
         }
@@ -205,32 +226,81 @@ fun DownloadedScreen(state: LibraryUiState, actions: DownloadedActions) {
 }
 
 @Composable
+private fun ArtistHeader(artist: String, tracks: List<PublishedTrackDto>) {
+    val albums = tracks.mapNotNull { it.album?.trim()?.takeIf(String::isNotEmpty) }.distinct().size
+        .coerceAtLeast(1)
+    Row(
+        Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text(
+            artist,
+            style = MaterialTheme.typography.headlineMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "$albums album${if (albums == 1) "" else "s"} · ${tracks.size} track${if (tracks.size == 1) "" else "s"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun AlbumHeader(album: String, tracks: List<PublishedTrackDto>) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            album,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "${tracks.size} track${if (tracks.size == 1) "" else "s"} · ${formatBytes(tracks.sumOf { it.sizeBytes })}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun DownloadedRow(
     track: PublishedTrackDto,
     onRedownload: () -> Unit,
     onDelete: () -> Unit,
     onOpenJob: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                track.artists + (track.album?.let { " · $it" } ?: ""),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             MonospacePath(track.relativePath)
             Text(
-                "${track.publishedAt.take(10)} · ${track.quality.label}",
+                "${track.publishedAt.take(10)} · ${track.quality.label} · ${formatBytes(track.sizeBytes)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        StateChip("${track.sizeBytes / 1024 / 1024} MB")
         if (track.jobId != null) {
             TextButton(onClick = onOpenJob) { Text("Source job") }
         }
         TextButton(onClick = onRedownload) { Text("Re-download") }
         TextButton(onClick = onDelete) { Text("Delete") }
     }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_048_576 -> {
+        val mb = bytes / 1_048_576.0
+        val text = (kotlin.math.round(mb * 10) / 10).toString()
+        if (text.endsWith(".0")) "${text.dropLast(2)} MB" else "$text MB"
+    }
+    bytes >= 1024 -> "${bytes / 1024} KB"
+    else -> "$bytes B"
 }
