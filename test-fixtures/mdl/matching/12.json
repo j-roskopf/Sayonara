@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Strobe",
+    "artists": "deadmau5",
+    "album": "For Lack of a Better Name",
+    "durationMs": 637000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "st1",
+      "url": "https://www.youtube.com/watch?v=st1",
+      "title": "deadmau5 - Strobe (Original Mix)",
+      "channel": "deadmau5",
+      "durationMs": 637000,
+      "viewCount": 50000000
+    },
+    {
+      "videoId": "st2",
+      "url": "https://www.youtube.com/watch?v=st2",
+      "title": "Strobe",
+      "channel": "deadmau5 - Topic",
+      "durationMs": 638000,
+      "viewCount": 10000000
+    }
+  ],
+  "expectedScores": {
+    "st1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "st2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "st1",
+    "st2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=st1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

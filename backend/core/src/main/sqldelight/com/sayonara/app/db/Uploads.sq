@@ -1,0 +1,14 @@
+insertUpload:
+INSERT INTO uploads(id, filename, path, row_count, expires_at) VALUES (?, ?, ?, ?, ?);
+
+getUpload:
+SELECT * FROM uploads WHERE id = ?;
+
+deleteUpload:
+DELETE FROM uploads WHERE id = ?;
+
+listExpiredUploads:
+SELECT * FROM uploads WHERE expires_at < ?;
+
+purgeExpiredUploads:
+DELETE FROM uploads WHERE expires_at < ?;

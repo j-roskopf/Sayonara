@@ -1,0 +1,96 @@
+{
+  "track": {
+    "title": "Nude",
+    "artists": "Radiohead",
+    "album": "In Rainbows",
+    "durationMs": 255000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "n1",
+      "url": "https://www.youtube.com/watch?v=n1",
+      "title": "Radiohead - Nude",
+      "channel": "Radiohead",
+      "durationMs": 255000,
+      "viewCount": 20000000
+    },
+    {
+      "videoId": "n3",
+      "url": "https://www.youtube.com/watch?v=n3",
+      "title": "Nude",
+      "channel": "Radiohead - Topic",
+      "durationMs": 256000,
+      "viewCount": 5000000
+    },
+    {
+      "videoId": "n2",
+      "url": "https://www.youtube.com/watch?v=n2",
+      "title": "Nude (Live)",
+      "channel": "Radiohead",
+      "durationMs": 250000,
+      "viewCount": 900000
+    }
+  ],
+  "expectedScores": {
+    "n1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "n3": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    },
+    "n2": {
+      "score": 86,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-close",
+        "penalty-live"
+      ],
+      "rank": [
+        5,
+        -5000,
+        86,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "n1",
+    "n3",
+    "n2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=n1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

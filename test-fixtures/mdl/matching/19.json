@@ -1,0 +1,75 @@
+{
+  "track": {
+    "title": "Svefn-g-englar",
+    "artists": "Sigur Rós",
+    "album": "Ágætis byrjun",
+    "durationMs": 600000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "sr1",
+      "url": "https://www.youtube.com/watch?v=sr1",
+      "title": "Sigur Rós - Svefn-g-englar",
+      "channel": "Sigur Rós",
+      "durationMs": 600000,
+      "viewCount": 10000000
+    },
+    {
+      "videoId": "sr2",
+      "url": "https://www.youtube.com/watch?v=sr2",
+      "title": "Svefn-g-englar",
+      "channel": "Sigur Rós - Topic",
+      "durationMs": 601000,
+      "viewCount": 1000000
+    }
+  ],
+  "expectedScores": {
+    "sr1": {
+      "score": 128,
+      "reasons": [
+        "title",
+        "artist",
+        "album",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        128,
+        0
+      ]
+    },
+    "sr2": {
+      "score": 140,
+      "reasons": [
+        "title",
+        "artist",
+        "album",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        140,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "sr1",
+    "sr2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=sr1",
+    "score": 128,
+    "reasons": [
+      "title",
+      "artist",
+      "album",
+      "duration-exact"
+    ]
+  }
+}

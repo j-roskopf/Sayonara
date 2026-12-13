@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Blue Monday",
+    "artists": "New Order",
+    "album": "Power, Corruption & Lies",
+    "durationMs": 450000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "no1",
+      "url": "https://www.youtube.com/watch?v=no1",
+      "title": "New Order - Blue Monday (Official Video)",
+      "channel": "New Order",
+      "durationMs": 450000,
+      "viewCount": 60000000
+    },
+    {
+      "videoId": "no2",
+      "url": "https://www.youtube.com/watch?v=no2",
+      "title": "Blue Monday",
+      "channel": "New Order - Topic",
+      "durationMs": 451000,
+      "viewCount": 5000000
+    }
+  ],
+  "expectedScores": {
+    "no1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "no2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "no1",
+    "no2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=no1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

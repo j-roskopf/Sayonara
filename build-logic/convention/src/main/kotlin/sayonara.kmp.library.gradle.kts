@@ -1,0 +1,40 @@
+import sayonara.configureSayonaraKmp
+import sayonara.libraryNamespace
+import sayonara.libs
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.kotlin.multiplatform.library")
+    kotlin("multiplatform")
+}
+
+kotlin {
+    configureSayonaraKmp(this)
+
+    android {
+        namespace = libraryNamespace()
+        compileSdk = 37
+        minSdk = 26
+        androidResources {
+            enable = false
+        }
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+        withHostTest {
+            isIncludeAndroidResources = false
+            isReturnDefaultValues = true
+        }
+    }
+
+    sourceSets {
+        named("commonMain") {
+            dependencies {
+                implementation(libs.findLibrary("coroutines-core").get())
+            }
+        }
+        findByName("androidHostTest")?.apply {
+            kotlin.srcDir("src/androidUnitTest/kotlin")
+        }
+    }
+}

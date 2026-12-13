@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Everything in Its Right Place",
+    "artists": "Radiohead",
+    "album": "Kid A",
+    "durationMs": 251000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "e1",
+      "url": "https://www.youtube.com/watch?v=e1",
+      "title": "Radiohead - Everything in Its Right Place",
+      "channel": "Radiohead",
+      "durationMs": 251000,
+      "viewCount": 20000000
+    },
+    {
+      "videoId": "e2",
+      "url": "https://www.youtube.com/watch?v=e2",
+      "title": "Everything in Its Right Place",
+      "channel": "Radiohead - Topic",
+      "durationMs": 252000,
+      "viewCount": 5000000
+    }
+  ],
+  "expectedScores": {
+    "e1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "e2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "e1",
+    "e2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=e1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "track": {
+    "title": "Breathe (In the Air)",
+    "artists": "Pink Floyd",
+    "album": "The Dark Side of the Moon",
+    "durationMs": 169000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "br1",
+      "url": "https://www.youtube.com/watch?v=br1",
+      "title": "Pink Floyd - Breathe (In the Air) (Official Audio)",
+      "channel": "Pink Floyd",
+      "durationMs": 169000,
+      "viewCount": 20000000
+    },
+    {
+      "videoId": "br2",
+      "url": "https://www.youtube.com/watch?v=br2",
+      "title": "Breathe",
+      "channel": "Pink Floyd - Topic",
+      "durationMs": 170000,
+      "viewCount": 2000000
+    }
+  ],
+  "expectedScores": {
+    "br1": {
+      "score": 140,
+      "reasons": [
+        "title",
+        "artist",
+        "album",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        140,
+        0
+      ]
+    },
+    "br2": {
+      "score": 95,
+      "reasons": [
+        "partial-title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        3,
+        -1000,
+        95,
+        3
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "br1",
+    "br2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=br1",
+    "score": 140,
+    "reasons": [
+      "title",
+      "artist",
+      "album",
+      "official-ish",
+      "duration-exact"
+    ]
+  }
+}

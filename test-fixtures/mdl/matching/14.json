@@ -1,0 +1,75 @@
+{
+  "track": {
+    "title": "Once in a Lifetime",
+    "artists": "Talking Heads",
+    "album": "Remain in Light",
+    "durationMs": 259000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "th1",
+      "url": "https://www.youtube.com/watch?v=th1",
+      "title": "Talking Heads - Once in a Lifetime (Official Video)",
+      "channel": "Talking Heads",
+      "durationMs": 259000,
+      "viewCount": 30000000
+    },
+    {
+      "videoId": "th2",
+      "url": "https://www.youtube.com/watch?v=th2",
+      "title": "Once in a Lifetime",
+      "channel": "Talking Heads - Topic",
+      "durationMs": 260000,
+      "viewCount": 3000000
+    }
+  ],
+  "expectedScores": {
+    "th1": {
+      "score": 128,
+      "reasons": [
+        "title",
+        "artist",
+        "album",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        128,
+        0
+      ]
+    },
+    "th2": {
+      "score": 140,
+      "reasons": [
+        "title",
+        "artist",
+        "album",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        140,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "th1",
+    "th2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=th1",
+    "score": 128,
+    "reasons": [
+      "title",
+      "artist",
+      "album",
+      "duration-exact"
+    ]
+  }
+}

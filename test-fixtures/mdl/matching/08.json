@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Kerala",
+    "artists": "Bonobo",
+    "album": "Migration",
+    "durationMs": 233000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "k1",
+      "url": "https://www.youtube.com/watch?v=k1",
+      "title": "Bonobo - Kerala (Official Video)",
+      "channel": "Bonobo",
+      "durationMs": 233000,
+      "viewCount": 20000000
+    },
+    {
+      "videoId": "k2",
+      "url": "https://www.youtube.com/watch?v=k2",
+      "title": "Kerala",
+      "channel": "Bonobo - Topic",
+      "durationMs": 234000,
+      "viewCount": 2000000
+    }
+  ],
+  "expectedScores": {
+    "k1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "k2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "k1",
+    "k2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=k1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "track": {
+    "title": "Sing About Me, I'm Dying of Thirst",
+    "artists": "Kendrick Lamar",
+    "album": "good kid, m.A.A.d city",
+    "durationMs": 720000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "kl1",
+      "url": "https://www.youtube.com/watch?v=kl1",
+      "title": "Kendrick Lamar - Sing About Me, I'm Dying of Thirst",
+      "channel": "Kendrick Lamar",
+      "durationMs": 720000,
+      "viewCount": 20000000
+    }
+  ],
+  "expectedScores": {
+    "kl1": {
+      "score": 128,
+      "reasons": [
+        "title",
+        "artist",
+        "album",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        128,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "kl1"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=kl1",
+    "score": 128,
+    "reasons": [
+      "title",
+      "artist",
+      "album",
+      "duration-exact"
+    ]
+  }
+}

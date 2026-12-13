@@ -1,0 +1,37 @@
+insertJob:
+INSERT INTO jobs(id, state, source_kind, source_input, source_title, playlist_title, template, quality,
+  force_redownload, plex_status, plex_report, error, created_at, updated_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+replaceJob:
+UPDATE jobs SET state = ?, source_kind = ?, source_input = ?, source_title = ?, playlist_title = ?,
+  template = ?, quality = ?, force_redownload = ?, plex_status = ?, plex_report = ?, error = ?,
+  updated_at = ?, expires_at = ?
+WHERE id = ?;
+
+updateJobState:
+UPDATE jobs SET state = ?, updated_at = ? WHERE id = ?;
+
+updateJobPlex:
+UPDATE jobs SET plex_status = ?, plex_report = ?, updated_at = ? WHERE id = ?;
+
+getJob:
+SELECT * FROM jobs WHERE id = ?;
+
+listJobs:
+SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?;
+
+listJobsByState:
+SELECT * FROM jobs WHERE state = ? ORDER BY created_at DESC LIMIT ?;
+
+listJobsUpdatedSince:
+SELECT * FROM jobs WHERE updated_at > ? ORDER BY created_at DESC LIMIT ?;
+
+listJobsWithState:
+SELECT * FROM jobs WHERE state IN ('Running', 'Queued') ORDER BY created_at ASC;
+
+listExpiredDrafts:
+SELECT * FROM jobs WHERE state = 'Draft' AND expires_at IS NOT NULL AND expires_at < ?;
+
+deleteJob:
+DELETE FROM jobs WHERE id = ?;

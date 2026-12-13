@@ -1,0 +1,72 @@
+{
+  "track": {
+    "title": "Fade Into You",
+    "artists": "Mazzy Star",
+    "album": "So Tonight That I Might See",
+    "durationMs": 295000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "ms1",
+      "url": "https://www.youtube.com/watch?v=ms1",
+      "title": "Mazzy Star - Fade Into You (Official Video)",
+      "channel": "Mazzy Star",
+      "durationMs": 295000,
+      "viewCount": 40000000
+    },
+    {
+      "videoId": "ms2",
+      "url": "https://www.youtube.com/watch?v=ms2",
+      "title": "Fade Into You",
+      "channel": "Mazzy Star - Topic",
+      "durationMs": 296000,
+      "viewCount": 5000000
+    }
+  ],
+  "expectedScores": {
+    "ms1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "ms2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "ms1",
+    "ms2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=ms1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

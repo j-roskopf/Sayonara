@@ -1,0 +1,95 @@
+{
+  "track": {
+    "title": "Space Song",
+    "artists": "Beach House",
+    "album": "Depression Cherry",
+    "durationMs": 320000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "s1",
+      "url": "https://www.youtube.com/watch?v=s1",
+      "title": "Beach House - Space Song",
+      "channel": "Beach House",
+      "durationMs": 320000,
+      "viewCount": 40000000
+    },
+    {
+      "videoId": "s2",
+      "url": "https://www.youtube.com/watch?v=s2",
+      "title": "Space Song",
+      "channel": "Beach House - Topic",
+      "durationMs": 321000,
+      "viewCount": 10000000
+    },
+    {
+      "videoId": "s3",
+      "url": "https://www.youtube.com/watch?v=s3",
+      "title": "Space Song (8D Audio)",
+      "channel": "8D",
+      "durationMs": 320000,
+      "viewCount": 1000000
+    }
+  ],
+  "expectedScores": {
+    "s1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "s2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    },
+    "s3": {
+      "score": 69,
+      "reasons": [
+        "title",
+        "duration-exact",
+        "penalty-8d"
+      ],
+      "rank": [
+        1,
+        69,
+        -999999,
+        2
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "s1",
+    "s2",
+    "s3"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=s1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}

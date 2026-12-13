@@ -1,0 +1,83 @@
+package com.sayonara.app
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import com.sayonara.app.platform.AndroidContextHolder
+import com.sayonara.app.platform.AndroidFilePickerHolder
+import com.sayonara.app.platform.PickedFile
+import com.sayonara.app.platform.SharedLinkInbox
+import kotlinx.coroutines.CompletableDeferred
+
+private class PendingPick {
+    var value: CompletableDeferred<PickedFile?>? = null
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AndroidContextHolder.install(application)
+        consumeShare(intent)
+        setContent {
+            SayonaraApp()
+            AndroidFilePickerHost(this)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        consumeShare(intent)
+    }
+
+    private fun consumeShare(intent: Intent?) {
+        val url = ShareIntentParser.sourceFrom(intent) ?: return
+        SharedLinkInbox.publish(url)
+    }
+}
+
+internal object ShareIntentParser {
+    fun sourceFrom(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_SEND) return null
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return null
+        if (text.isEmpty()) return null
+        return Regex("https?://\\S+").find(text)?.value ?: text
+    }
+}
+
+@Composable
+private fun AndroidFilePickerHost(activity: ComponentActivity) {
+    val holder = remember { PendingPick() }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val deferred = holder.value
+        holder.value = null
+        if (uri == null) {
+            deferred?.complete(null)
+        } else {
+            val name = activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                } ?: "upload.csv"
+            val bytes = runCatching {
+                activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }.getOrNull()
+            deferred?.complete(bytes?.let { PickedFile(name, it) })
+        }
+    }
+    DisposableEffect(Unit) {
+        AndroidFilePickerHolder.pick = {
+            val deferred = CompletableDeferred<PickedFile?>()
+            holder.value = deferred
+            launcher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain"))
+            deferred.await()
+        }
+        onDispose { AndroidFilePickerHolder.pick = null }
+    }
+}

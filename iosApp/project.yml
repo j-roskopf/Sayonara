@@ -1,0 +1,119 @@
+name: iosApp
+options:
+  bundleIdPrefix: com.sayonara
+  deploymentTarget:
+    iOS: "16.0"
+configs:
+  Debug: debug
+  Release: release
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGN_IDENTITY: ""
+    DEVELOPMENT_TEAM: $(TEAM_ID)
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    "ARCHS[sdk=iphonesimulator*]": arm64
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": "i386 x86_64"
+targets:
+  iosApp:
+    type: application
+    platform: iOS
+    sources:
+      - iosApp
+    info:
+      path: iosApp/Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    entitlements:
+      path: iosApp/iosApp.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sayonara.app
+        PRODUCT_NAME: Sayonara
+        FRAMEWORK_SEARCH_PATHS:
+          - $(inherited)
+          - $(SRCROOT)/../composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -framework
+          - ComposeApp
+        ENABLE_BITCODE: NO
+    dependencies:
+      - target: ShareExtension
+        embed: true
+    preBuildScripts:
+      - name: Compile Kotlin
+        basedOnDependencyAnalysis: false
+        script: |
+          cd "$SRCROOT/.."
+          if [ -z "$JAVA_HOME" ] || [ ! -d "$JAVA_HOME" ]; then
+            if [ -d "$HOME/.sdkman/candidates/java/current" ]; then
+              export JAVA_HOME="$HOME/.sdkman/candidates/java/current"
+            elif /usr/libexec/java_home -v 21 >/dev/null 2>&1; then
+              export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+            fi
+          fi
+          [ -n "$JAVA_HOME" ] && export PATH="$JAVA_HOME/bin:$PATH"
+          [ -z "$ARCHS" ] && export ARCHS=arm64
+          [ -z "$SDK_NAME" ] && export SDK_NAME=iphonesimulator
+          [ -z "$PLATFORM_NAME" ] && export PLATFORM_NAME=iphonesimulator
+          [ -z "$TARGET_BUILD_DIR" ] && export TARGET_BUILD_DIR="$SRCROOT/build/xcode"
+          [ -z "$BUILT_PRODUCTS_DIR" ] && export BUILT_PRODUCTS_DIR="$TARGET_BUILD_DIR"
+          [ -z "$UNLOCALIZED_RESOURCES_FOLDER_PATH" ] && export UNLOCALIZED_RESOURCES_FOLDER_PATH="Sayonara.app"
+          [ -z "$FRAMEWORKS_FOLDER_PATH" ] && export FRAMEWORKS_FOLDER_PATH="Sayonara.app/Frameworks"
+          ./gradlew :composeApp:embedAndSignAppleFrameworkForXcode
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ShareExtension
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Send to Sayonara
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+    entitlements:
+      path: ShareExtension/ShareExtension.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sayonara.app.ShareExtension
+        PRODUCT_NAME: ShareExtension
+        SKIP_INSTALL: YES
+  iosAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - iosAppTests
+      - ShareExtension/ShareURLParser.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sayonara.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  iosApp:
+    build:
+      targets:
+        iosApp: all
+    run:
+      config: Debug
+  iosAppTests:
+    build:
+      targets:
+        iosAppTests: all
+    test:
+      targets:
+        - iosAppTests

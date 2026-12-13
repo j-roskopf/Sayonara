@@ -1,0 +1,71 @@
+{
+  "track": {
+    "title": "Redbone",
+    "artists": "Childish Gambino",
+    "album": "Awaken, My Love!",
+    "durationMs": 326000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "x1",
+      "url": "https://www.youtube.com/watch?v=x1",
+      "title": "Redbone (Nightcore)",
+      "channel": "nightcore",
+      "durationMs": 326000,
+      "viewCount": 1000000
+    },
+    {
+      "videoId": "x2",
+      "url": "https://www.youtube.com/watch?v=x2",
+      "title": "Redbone Karaoke",
+      "channel": "karaoke",
+      "durationMs": 326000,
+      "viewCount": 500000
+    }
+  ],
+  "expectedScores": {
+    "x1": {
+      "score": 69,
+      "reasons": [
+        "title",
+        "duration-exact",
+        "penalty-nightcore"
+      ],
+      "rank": [
+        1,
+        69,
+        -999999,
+        1
+      ]
+    },
+    "x2": {
+      "score": 64,
+      "reasons": [
+        "title",
+        "duration-exact",
+        "penalty-karaoke"
+      ],
+      "rank": [
+        1,
+        64,
+        -999999,
+        1
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "x1",
+    "x2"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=x1",
+    "score": 69,
+    "reasons": [
+      "title",
+      "duration-exact",
+      "penalty-nightcore"
+    ]
+  }
+}

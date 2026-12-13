@@ -1,0 +1,96 @@
+{
+  "track": {
+    "title": "Teardrop",
+    "artists": "Massive Attack",
+    "album": "Mezzanine",
+    "durationMs": 330000
+  },
+  "searchResults": 10,
+  "minScore": 50,
+  "candidates": [
+    {
+      "videoId": "t1",
+      "url": "https://www.youtube.com/watch?v=t1",
+      "title": "Massive Attack - Teardrop (Official Video)",
+      "channel": "Massive Attack",
+      "durationMs": 330000,
+      "viewCount": 60000000
+    },
+    {
+      "videoId": "t2",
+      "url": "https://www.youtube.com/watch?v=t2",
+      "title": "Teardrop",
+      "channel": "Massive Attack - Topic",
+      "durationMs": 329000,
+      "viewCount": 10000000
+    },
+    {
+      "videoId": "t3",
+      "url": "https://www.youtube.com/watch?v=t3",
+      "title": "Teardrop (Instrumental)",
+      "channel": "Karaoke",
+      "durationMs": 330000,
+      "viewCount": 100000
+    }
+  ],
+  "expectedScores": {
+    "t1": {
+      "score": 120,
+      "reasons": [
+        "title",
+        "artist",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        0,
+        120,
+        0
+      ]
+    },
+    "t2": {
+      "score": 132,
+      "reasons": [
+        "title",
+        "artist",
+        "official-ish",
+        "duration-exact"
+      ],
+      "rank": [
+        5,
+        -1000,
+        132,
+        0
+      ]
+    },
+    "t3": {
+      "score": 48,
+      "reasons": [
+        "title",
+        "duration-exact",
+        "penalty-karaoke",
+        "penalty-instrumental"
+      ],
+      "rank": [
+        1,
+        48,
+        -999999,
+        1
+      ]
+    }
+  },
+  "rankedVideoIds": [
+    "t1",
+    "t2",
+    "t3"
+  ],
+  "chosen": {
+    "url": "https://www.youtube.com/watch?v=t1",
+    "score": 120,
+    "reasons": [
+      "title",
+      "artist",
+      "duration-exact"
+    ]
+  }
+}
