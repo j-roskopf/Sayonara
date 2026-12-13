@@ -32,3 +32,16 @@ dependencies {
     testImplementation(libs.jaudiotagger)
     testImplementation(libs.ktor.server.sse)
 }
+
+
+val serverJavaLauncher = javaToolchains.launcherFor {
+    languageVersion.set(org.gradle.jvm.toolchain.JavaLanguageVersion.of(22))
+}
+
+tasks.withType<org.gradle.api.tasks.JavaExec>().configureEach {
+    javaLauncher.set(serverJavaLauncher)
+}
+
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    javaLauncher.set(serverJavaLauncher)
+}

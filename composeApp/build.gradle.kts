@@ -1,4 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.gradle.api.tasks.JavaExec
+import org.gradle.api.tasks.testing.Test
+import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 val sayonaraVersionName = providers.gradleProperty("sayonara.versionName")
@@ -9,6 +12,13 @@ val sayonaraVersionCode = providers.gradleProperty("sayonara.versionCode")
     .orElse(providers.environmentVariable("SAYONARA_VERSION_CODE"))
     .map(String::toInt)
     .orElse(1)
+
+val desktopJavaLauncher = javaToolchains.launcherFor {
+    languageVersion.set(JavaLanguageVersion.of(22))
+}
+val desktopJavaHome = desktopJavaLauncher.map { launcher ->
+    launcher.metadata.installationPath.asFile.absolutePath
+}
 
 val sayonaraDesktopProguard = providers.gradleProperty("sayonara.desktopProguard")
     .orElse(providers.environmentVariable("SAYONARA_DESKTOP_PROGUARD"))
@@ -154,6 +164,7 @@ kotlin {
             implementation(libs.ktor.client.okhttp)
         }
         desktopMain.dependencies {
+            implementation(compose.desktop.currentOs)
             implementation(libs.coroutines.swing)
             implementation(libs.ktor.client.cio)
         }
@@ -174,6 +185,7 @@ roborazzi {
 compose.desktop {
     application {
         mainClass = "com.sayonara.app.MainKt"
+        javaHome = desktopJavaHome.get()
         jvmArgs += listOf("-Xms64m", "-Xmx768m")
         buildTypes.release.proguard {
             isEnabled.set(sayonaraDesktopProguard)
@@ -202,4 +214,13 @@ compose.desktop {
             }
         }
     }
+}
+
+
+tasks.withType<JavaExec>().configureEach {
+    javaLauncher.set(desktopJavaLauncher)
+}
+
+tasks.withType<Test>().configureEach {
+    javaLauncher.set(desktopJavaLauncher)
 }
