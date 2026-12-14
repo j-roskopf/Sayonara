@@ -1,11 +1,13 @@
 package com.sayonara.app.backend.testing
 
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.request.path
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
@@ -31,6 +33,9 @@ class FakePlexServer {
     val createdPlaylists = mutableListOf<Pair<String, String>>()
     val deletedPlaylists = mutableListOf<String>()
     val requestedPaths = mutableListOf<String>()
+
+    /** Paths that were answered with JSON because the caller asked for it. */
+    val jsonRequests = mutableListOf<String>()
 
     var indexedFiles: MutableList<String> = mutableListOf()
     var pendingFiles: MutableList<String> = mutableListOf()
@@ -132,7 +137,16 @@ class FakePlexServer {
             """<Track ratingKey="$key" title="${escape(title)}"><Media><Part file="${escape(file)}" /></Media></Track>"""
         } + "</MediaContainer>"
 
+    /** Plex serves JSON instead of XML whenever the request accepts it; real servers do this too. */
     private suspend fun io.ktor.server.application.ApplicationCall.respondXml(xml: String) {
+        val acceptsJson = request.headers.getAll(HttpHeaders.Accept)
+            .orEmpty()
+            .any { it.contains("application/json", ignoreCase = true) }
+        if (acceptsJson) {
+            jsonRequests += request.path()
+            respondText("""{"MediaContainer":{"size":0}}""", ContentType.Application.Json)
+            return
+        }
         respondText(xml, ContentType.parse("application/xml"))
     }
 
