@@ -24,6 +24,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +46,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.EllipsisVertical
+import com.composables.icons.lucide.Lucide
 import com.sayonara.app.api.CandidateDto
 import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
@@ -318,7 +321,10 @@ private fun JobRow(
                     contentDescription = "Actions for ${job.source.title ?: job.source.kind.name}"
                 },
             ) {
-                Text("⋮", style = MaterialTheme.typography.titleLarge)
+                Icon(
+                    imageVector = Lucide.EllipsisVertical,
+                    contentDescription = null,
+                )
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (job.state == JobState.Running || job.state == JobState.Queued || job.state == JobState.AwaitingReview) {

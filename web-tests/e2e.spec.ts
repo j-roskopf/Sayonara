@@ -57,7 +57,7 @@ test("album resolve, download, library delete and review playlist", async ({ pag
   await expect(page.getByText("3/5 published").first()).toBeVisible();
   await page.waitForTimeout(2000);
 
-  await page.getByRole("button", { name: "↓ Downloaded" }).click({ force: true });
+  await page.getByRole("button", { name: "Downloaded", exact: true }).click({ force: true });
   await expect(page.getByText("Track Two").first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Track Four").first()).toBeVisible();
 
@@ -67,9 +67,13 @@ test("album resolve, download, library delete and review playlist", async ({ pag
   expect(files.some((name) => name.includes(".sayonara-part"))).toBeFalsy();
 
   // Delete one track from the library, with confirmation.
-  await page.getByRole("button", { name: "Delete" }).first().click({ force: true });
+  // Compose's web accessibility overlay lags the canvas after navigation, so wait for the
+  // full row action tree before clicking; otherwise the click lands on a stale node.
+  const deleteButtons = page.getByRole("button", { name: "Delete" });
+  await expect(deleteButtons).toHaveCount(3);
+  await deleteButtons.first().click({ force: true });
   await expect(page.getByText("Delete from library?")).toBeVisible();
-  await page.getByRole("button", { name: "Delete" }).last().click({ force: true });
+  await deleteButtons.last().click({ force: true });
   await expect.poll(() => fs.readdirSync(albumDir).filter((name) => name.endsWith(".mp3")).length)
     .toBe(3);
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +42,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Minus
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.X
 import com.sayonara.app.api.AudioQuality
 import com.sayonara.app.api.CheckReport
 import com.sayonara.app.api.SecretKeys
@@ -666,10 +672,16 @@ private fun ReportView(report: CheckReport) {
         StateChip(if (report.passed) "All checks passed" else "Some checks failed",
             if (report.passed) com.sayonara.app.ui.ChipTone.Success else com.sayonara.app.ui.ChipTone.Error)
         report.checks.forEach { check ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                Text(
-                    if (check.passed) "✓" else "✗",
-                    color = if (check.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = if (check.passed) Lucide.Check else Lucide.X,
+                    contentDescription = null,
+                    tint = if (check.passed) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
@@ -700,8 +712,20 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 @Composable
 private fun Stepper(value: Int, min: Int, max: Int, onChange: (Int) -> Unit, step: Int = 1) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { onChange((value - step).coerceAtLeast(min)) }) { Text("−") }
+        TextButton(onClick = { onChange((value - step).coerceAtLeast(min)) }) {
+            Icon(
+                imageVector = Lucide.Minus,
+                contentDescription = "Decrease",
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Text(value.toString(), style = MaterialTheme.typography.titleSmall)
-        TextButton(onClick = { onChange((value + step).coerceAtMost(max)) }) { Text("+") }
+        TextButton(onClick = { onChange((value + step).coerceAtMost(max)) }) {
+            Icon(
+                imageVector = Lucide.Plus,
+                contentDescription = "Increase",
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }

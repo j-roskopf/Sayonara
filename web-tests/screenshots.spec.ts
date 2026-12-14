@@ -21,15 +21,15 @@ test("visual screens", async ({ page }) => {
   await expect(page.getByText("Test Album").first()).toBeVisible({ timeout: 60_000 });
   await expect(page).toHaveScreenshot("new-job-preview.png", { fullPage: true });
 
-  await page.getByRole("button", { name: "≡ Jobs" }).click({ force: true });
+  await page.getByRole("button", { name: "Jobs", exact: true }).click({ force: true });
   await page.waitForTimeout(500);
   await expect(page).toHaveScreenshot("jobs-list.png", { fullPage: true });
 
-  await page.getByRole("button", { name: "↓ Downloaded" }).click({ force: true });
+  await page.getByRole("button", { name: "Downloaded", exact: true }).click({ force: true });
   await page.waitForTimeout(500);
   await expect(page).toHaveScreenshot("downloaded.png", { fullPage: true });
 
-  await page.getByRole("button", { name: "⚙ Settings" }).click({ force: true });
+  await page.getByRole("button", { name: "Settings", exact: true }).click({ force: true });
   await page.waitForTimeout(800);
   await expect(page).toHaveScreenshot("settings-server.png", { fullPage: true });
 });

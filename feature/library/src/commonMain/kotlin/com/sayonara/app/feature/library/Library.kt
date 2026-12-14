@@ -19,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.composables.icons.lucide.EllipsisVertical
+import com.composables.icons.lucide.Lucide
 import com.sayonara.app.api.PublishedTrackDto
 import com.sayonara.app.data.server.JobsRepository
 import com.sayonara.app.data.server.LibraryRepository
@@ -404,7 +407,10 @@ private fun DownloadedRow(
                     onClick = { menu = true },
                     modifier = Modifier.semantics { contentDescription = "Actions for ${track.title}" },
                 ) {
-                    Text("⋮", style = MaterialTheme.typography.titleLarge)
+                    Icon(
+                        imageVector = Lucide.EllipsisVertical,
+                        contentDescription = null,
+                    )
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (track.jobId != null) {
