@@ -5,12 +5,11 @@ import com.sayonara.app.api.CheckResult
 import com.sayonara.app.api.PlexReport
 import com.sayonara.app.api.PlexSettings
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.post
 import io.ktor.client.request.request
-import io.ktor.client.request.put
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import java.io.ByteArrayInputStream
 import java.net.URLEncoder
@@ -43,14 +42,12 @@ class PlexClient(
         path: String,
         httpMethod: HttpMethod = HttpMethod.Get,
     ): String {
-        val response = when (httpMethod) {
-            HttpMethod.Put -> httpClient.put("$base$path") { header("X-Plex-Token", token) }
-            HttpMethod.Post -> httpClient.post("$base$path") { header("X-Plex-Token", token) }
-            HttpMethod.Delete -> httpClient.request("$base$path") {
-                method = HttpMethod.Delete
-                header("X-Plex-Token", token)
-            }
-            else -> httpClient.get("$base$path") { header("X-Plex-Token", token) }
+        val response = httpClient.request("$base$path") {
+            method = httpMethod
+            header("X-Plex-Token", token)
+            // Plex answers JSON whenever the request accepts it, so ask for XML explicitly.
+            // The client must also be free of JSON content negotiation; see createPlexHttpClient.
+            header(HttpHeaders.Accept, ContentType.Application.Xml)
         }
         val body = response.bodyAsText()
         if (response.status.value >= 400) {

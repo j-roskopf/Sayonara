@@ -52,16 +52,31 @@ fun main() {
     }.start(wait = true)
 }
 
+fun createBackendHttpClient(): HttpClient = HttpClient(CIO) {
+    install(HttpTimeout) {
+        requestTimeoutMillis = 30_000
+        connectTimeoutMillis = 8_000
+        socketTimeoutMillis = 30_000
+    }
+    install(ContentNegotiation) { json(SayonaraJson) }
+}
+
+/**
+ * Plex speaks XML. It serves JSON instead whenever the request accepts it, and the JSON content
+ * negotiation on the shared client adds exactly that Accept header, so Plex gets its own client.
+ */
+fun createPlexHttpClient(): HttpClient = HttpClient(CIO) {
+    install(HttpTimeout) {
+        requestTimeoutMillis = 30_000
+        connectTimeoutMillis = 8_000
+        socketTimeoutMillis = 30_000
+    }
+}
+
 fun createServices(
     config: BackendConfig,
-    httpClient: HttpClient = HttpClient(CIO) {
-        install(HttpTimeout) {
-            requestTimeoutMillis = 30_000
-            connectTimeoutMillis = 8_000
-            socketTimeoutMillis = 30_000
-        }
-        install(ContentNegotiation) { json(SayonaraJson) }
-    },
+    httpClient: HttpClient = createBackendHttpClient(),
+    plexHttpClient: HttpClient = createPlexHttpClient(),
     validate: Boolean = false,
 ): SayonaraServices {
     if (validate) config.validateForStartup()
@@ -136,7 +151,7 @@ fun createServices(
         duplicates = duplicates,
         libraryDir = config.libraryDir,
     ).apply {
-        createClient = { url, token -> PlexClient(httpClient, url, token) }
+        createClient = { url, token -> PlexClient(plexHttpClient, url, token) }
     }
     engine.plexSyncer = PlexSyncer { jobId ->
         plexSync.sync(jobId)
@@ -147,7 +162,7 @@ fun createServices(
         secrets = secrets,
         duplicates = duplicates,
         libraryDir = config.libraryDir,
-        createClient = { url, token -> PlexClient(httpClient, url, token) },
+        createClient = { url, token -> PlexClient(plexHttpClient, url, token) },
     )
 
     val serverInfo = ServerInfoProvider(
