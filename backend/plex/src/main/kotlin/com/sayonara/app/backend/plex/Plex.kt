@@ -394,46 +394,57 @@ class PlexConnectionTest(
             )
         }
         if (section != null && machineId.isSuccess) {
-            checks += pathMapCheck(client, section.key, settings.plex)
+            checks += pathMapCheck(client, settings.plex)
         }
         return CheckReport(passed = checks.all { it.passed }, checks = checks)
     }
 
-    private suspend fun pathMapCheck(
-        client: PlexClient,
-        sectionId: String,
-        plexSettings: PlexSettings,
-    ): CheckResult {
-        val tracks = duplicates.list(null, 10, 0)
+    /**
+     * Searches Plex for each sampled track instead of listing the whole section. A section listing
+     * grows with the library and is the slowest call the test can make, and it only answers
+     * "indexed or not"; a search carries the path Plex actually holds, which is what tells a stale
+     * scan apart from a wrong path map.
+     */
+    private suspend fun pathMapCheck(client: PlexClient, plexSettings: PlexSettings): CheckResult {
+        val tracks = duplicates.list(null, PathMapSampleSize, 0)
         if (tracks.isEmpty()) {
             return CheckResult("pathMap", true, "No published tracks to check yet.")
         }
-        val plexTracks = runCatching { client.tracks(sectionId) }.getOrDefault(emptyList())
-        val indexed = plexTracks.mapNotNull { it.file }.map(PlexPaths::normalize).toSet()
-        val problems = tracks.mapNotNull { record ->
+        val problems = mutableListOf<String>()
+        for (record in tracks) {
             val expected = PathMap.plexPathForLocal(libraryDir.resolve(record.relativePath), plexSettings.pathMaps)
-            if (PlexPaths.normalize(expected) in indexed) {
-                null
+            // A search failure is not a path problem; saying so beats blaming every sampled track.
+            val matches = try {
+                client.searchTracks(record.title)
+            } catch (error: Exception) {
+                return CheckResult("pathMap", false, "Could not search Plex: ${error.message}")
+            }
+            if (matches.any { PlexPaths.normalize(it.file.orEmpty()) == PlexPaths.normalize(expected) }) continue
+            val expectedName = expected.substringAfterLast('/')
+            val nearest = matches.firstOrNull { it.file?.substringAfterLast('/') == expectedName }
+                ?: matches.firstOrNull { it.file != null }
+            problems += if (nearest?.file != null) {
+                "'${record.title}' is indexed at '${nearest.file}', not '$expected'"
             } else {
-                val albumFolder = libraryDir.resolve(record.relativePath).parent
-                val siblings = runCatching {
-                    java.nio.file.Files.list(albumFolder).use { stream ->
-                        stream.filter { it.fileName.toString().endsWith(".mp3") }
-                            .limit(3)
-                            .toList()
-                    }
-                }.getOrDefault(emptyList())
-                val siblingIndexed = siblings.any { sibling ->
-                    val siblingPlex = PathMap.plexPathForLocal(sibling, plexSettings.pathMaps)
-                    PlexPaths.normalize(siblingPlex) in indexed
-                }
-                "expected '$expected' (${if (siblingIndexed) "siblings indexed" else "siblings not indexed"})"
+                "'${record.title}' was not found in Plex (expected '$expected')"
             }
         }
-        return if (problems.isEmpty()) {
-            CheckResult("pathMap", true, "Checked ${tracks.size} published tracks.")
-        } else {
-            CheckResult("pathMap", false, problems.joinToString("; "))
+        return when {
+            problems.isEmpty() -> CheckResult("pathMap", true, "Checked ${tracks.size} published tracks.")
+            else -> CheckResult("pathMap", false, summarize(problems, tracks.size))
         }
+    }
+
+    /** The detail renders as one line of body text, so only the first few problems are useful. */
+    private fun summarize(problems: List<String>, sampled: Int): String {
+        val shown = problems.take(ProblemsShown).joinToString("; ")
+        val hidden = problems.size - ProblemsShown
+        val suffix = if (hidden > 0) " (and $hidden more of $sampled checked)" else ""
+        return shown + suffix
+    }
+
+    private companion object {
+        const val PathMapSampleSize = 10
+        const val ProblemsShown = 3
     }
 }

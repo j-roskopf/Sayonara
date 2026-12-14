@@ -26,6 +26,7 @@ import com.sayonara.app.api.ServerSettingsDto
 import com.sayonara.app.api.SourceInput
 import com.sayonara.app.api.StartJobRequest
 import com.sayonara.app.api.YtDlpStatus
+import com.sayonara.app.data.network.ConnectionTestTimeoutMillis
 import com.sayonara.app.data.network.CsvUploadTimeoutMillis
 import com.sayonara.app.data.network.LongRequestTimeoutMillis
 import com.sayonara.app.data.network.YtDlpUpdateTimeoutMillis
@@ -227,9 +228,9 @@ class SayonaraApi(
         return decode(response)
     }
 
-    suspend fun spotifyTest(): CheckReport = postEmpty(ApiRoutes.SpotifyTest)
+    suspend fun spotifyTest(): CheckReport = postEmpty(ApiRoutes.SpotifyTest, ConnectionTestTimeoutMillis)
 
-    suspend fun plexTest(): CheckReport = postEmpty(ApiRoutes.PlexTest)
+    suspend fun plexTest(): CheckReport = postEmpty(ApiRoutes.PlexTest, ConnectionTestTimeoutMillis)
 
     suspend fun layoutPresets(): List<LayoutPreset> {
         val response = client.get(base() + ApiRoutes.LayoutPresets)
@@ -259,8 +260,10 @@ class SayonaraApi(
         return decode(response)
     }
 
-    private suspend inline fun <reified T> postEmpty(path: String): T {
-        val response = client.post(base() + path)
+    private suspend inline fun <reified T> postEmpty(path: String, timeoutMillis: Long? = null): T {
+        val response = client.post(base() + path) {
+            if (timeoutMillis != null) applyLongRequestTimeout(timeoutMillis)
+        }
         return decode(response)
     }
 

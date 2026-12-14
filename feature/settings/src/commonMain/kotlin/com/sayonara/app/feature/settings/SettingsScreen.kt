@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -453,7 +454,13 @@ private fun CredentialsSettings(state: SettingsUiState, actions: SettingsActions
     }
     SurfaceCard {
         Text("Spotify test", style = MaterialTheme.typography.titleMedium)
-        Button(onClick = actions.onTestSpotify) { Text("Test Spotify credentials") }
+        Button(onClick = actions.onTestSpotify, enabled = !state.spotifyTesting) {
+            if (state.spotifyTesting) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (state.spotifyTesting) "Testing Spotify credentials" else "Test Spotify credentials")
+        }
         state.spotifyReport?.let { ReportView(it) }
     }
 }
@@ -506,7 +513,13 @@ private fun PlexSettingsScreen(state: SettingsUiState, actions: SettingsActions)
         }
         SaveRow(actions.onSave)
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = actions.onTestPlex) { Text("Test Plex connection") }
+        OutlinedButton(onClick = actions.onTestPlex, enabled = !state.plexTesting) {
+            if (state.plexTesting) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (state.plexTesting) "Testing Plex connection" else "Test Plex connection")
+        }
         state.plexReport?.let { ReportView(it) }
     }
 }

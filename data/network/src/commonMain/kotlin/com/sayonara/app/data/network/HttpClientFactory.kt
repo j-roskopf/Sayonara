@@ -61,6 +61,11 @@ const val LongRequestTimeoutMillis: Long = 6 * 60 * 1000L
 const val CsvUploadTimeoutMillis: Long = 2 * 60 * 1000L
 const val YtDlpUpdateTimeoutMillis: Long = 11 * 60 * 1000L
 
+// A connection test makes several sequential calls to the remote service, each with its own
+// 30s budget on the backend, so it has to outlast the backend's worst case rather than the
+// default 30s or the client gives up before any report comes back.
+const val ConnectionTestTimeoutMillis: Long = 3 * 60 * 1000L
+
 fun HttpRequestBuilder.applyLongRequestTimeout(timeoutMillis: Long = LongRequestTimeoutMillis) {
     timeout {
         requestTimeoutMillis = timeoutMillis

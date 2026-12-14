@@ -41,6 +41,7 @@ class FakePlexServer {
     var pendingFiles: MutableList<String> = mutableListOf()
     var indexDelayMillis: Long = 0
     var forceFailure: Boolean = false
+    var failSearch: Boolean = false
     var playlists: MutableList<Playlist> = mutableListOf()
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -86,6 +87,10 @@ class FakePlexServer {
                 }))
             }
             get("/search") {
+                if (forceFailure || failSearch) {
+                    call.respondText("boom", status = HttpStatusCode.InternalServerError)
+                    return@get
+                }
                 val query = call.request.queryParameters["query"].orEmpty()
                 call.respondXml(tracksXml(indexedFiles.mapIndexed { index, file ->
                     val title = file.substringAfterLast('/').removeSuffix(".mp3")

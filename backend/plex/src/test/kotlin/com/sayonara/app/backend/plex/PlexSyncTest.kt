@@ -248,4 +248,58 @@ class PlexSyncTest {
             fake.stop()
         }
     }
+
+    @Test
+    fun `a mismatched path map reports the path Plex actually holds`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(fake.url(), plexSettings(fake, Files.createTempDirectory("unused")))
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            // Plex holds the track under a different mount than the configured map produces.
+            fake.indexedFiles = mutableListOf("/mnt/media/music/${fixture.relativePath}")
+            val report = connectionTest(fixture).run()
+            val pathMap = report.checks.single { it.name == "pathMap" }
+            assertFalse(pathMap.passed)
+            assertTrue(
+                pathMap.detail.orEmpty().contains("/mnt/media/music/${fixture.relativePath}"),
+                "detail should name the indexed path, was: ${pathMap.detail}",
+            )
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `an unreachable library reports the search failure, not a path problem`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(fake.url(), plexSettings(fake, Files.createTempDirectory("unused")))
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            fake.indexedFiles = mutableListOf("/data/Music/${fixture.relativePath}")
+            fake.failSearch = true
+            val report = connectionTest(fixture).run()
+            val pathMap = report.checks.single { it.name == "pathMap" }
+            assertFalse(pathMap.passed)
+            assertTrue(
+                pathMap.detail.orEmpty().startsWith("Could not search Plex"),
+                "detail should name the search failure, was: ${pathMap.detail}",
+            )
+        } finally {
+            fake.stop()
+        }
+    }
+
+    private fun connectionTest(fixture: Fixture) = PlexConnectionTest(
+        settingsStore = fixture.settings,
+        secrets = fixture.secrets,
+        duplicates = fixture.duplicates,
+        libraryDir = fixture.config.libraryDir,
+        createClient = { url, token -> PlexClient(HttpClient(CIO), url, token) },
+    )
 }

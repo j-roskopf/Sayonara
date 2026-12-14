@@ -44,7 +44,9 @@ data class SettingsUiState(
     val error: UserMessage? = null,
     val message: String? = null,
     val spotifyReport: CheckReport? = null,
+    val spotifyTesting: Boolean = false,
     val plexReport: CheckReport? = null,
+    val plexTesting: Boolean = false,
     val templateErrors: List<LayoutValidationError> = emptyList(),
     val previewRows: List<com.sayonara.app.layout.PreviewRow> = emptyList(),
     val theme: ThemePreference = ThemePreference.System,
@@ -215,14 +217,20 @@ class SettingsViewModel(
     }
 
     fun testSpotify() {
+        if (_state.value.spotifyTesting) return
         viewModelScope.launch {
-            _state.update { it.copy(spotifyReport = settings.testSpotify()) }
+            _state.update { it.copy(spotifyTesting = true, spotifyReport = null) }
+            val report = settings.testSpotify()
+            _state.update { it.copy(spotifyTesting = false, spotifyReport = report) }
         }
     }
 
     fun testPlex() {
+        if (_state.value.plexTesting) return
         viewModelScope.launch {
-            _state.update { it.copy(plexReport = settings.testPlex()) }
+            _state.update { it.copy(plexTesting = true, plexReport = null) }
+            val report = settings.testPlex()
+            _state.update { it.copy(plexTesting = false, plexReport = report) }
         }
     }
 

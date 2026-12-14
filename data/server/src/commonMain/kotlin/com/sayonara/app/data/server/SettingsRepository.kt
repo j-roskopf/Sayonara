@@ -1,6 +1,7 @@
 package com.sayonara.app.data.server
 
 import com.sayonara.app.api.CheckReport
+import com.sayonara.app.api.CheckResult
 import com.sayonara.app.api.LayoutPreview
 import com.sayonara.app.api.LayoutPreviewRequest
 import com.sayonara.app.api.LayoutPreset
@@ -8,6 +9,7 @@ import com.sayonara.app.api.SecretStatus
 import com.sayonara.app.api.ServerSettingsDto
 import com.sayonara.app.api.YtDlpStatus
 import com.sayonara.app.domain.UserMessage
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -100,11 +102,30 @@ class SettingsRepository(private val api: SayonaraApi) {
         else -> UserMessage(error.message ?: "Could not update the credential.")
     }
 
-    suspend fun testSpotify(): CheckReport = runCatching { api.spotifyTest() }
-        .getOrElse { CheckReport(false, emptyList()) }
+    suspend fun testSpotify(): CheckReport = runTest { api.spotifyTest() }
 
-    suspend fun testPlex(): CheckReport = runCatching { api.plexTest() }
-        .getOrElse { CheckReport(false, emptyList()) }
+    suspend fun testPlex(): CheckReport = runTest { api.plexTest() }
+
+    /**
+     * A failed test request is itself a result worth showing: reporting it as a check keeps the
+     * reason on screen instead of an empty "some checks failed" report.
+     */
+    private suspend fun runTest(test: suspend () -> CheckReport): CheckReport = try {
+        test()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        CheckReport(
+            passed = false,
+            checks = listOf(CheckResult("request", false, testError(error))),
+        )
+    }
+
+    private fun testError(error: Exception): String = when (error) {
+        is SayonaraApiException -> error.error.message
+        is HttpRequestTimeoutException -> "The server did not answer in time."
+        else -> error.message ?: "Could not reach the server."
+    }
 
     suspend fun preview(template: String, jobId: String? = null): LayoutPreview =
         api.layoutPreview(LayoutPreviewRequest(template, jobId))
