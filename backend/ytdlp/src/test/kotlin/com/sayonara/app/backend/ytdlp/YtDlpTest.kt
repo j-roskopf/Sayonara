@@ -12,6 +12,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class YtDlpTest {
     private fun fake(mode: String = "success"): FakeYtDlp =
@@ -59,6 +63,18 @@ class YtDlpTest {
         val fake = fake()
         val json = ytDlp(fake).dumpJson("https://www.youtube.com/playlist?list=PL1")
         assertEquals(2, json.toString().let { Regex("\"id\"").findAll(it).count() })
+    }
+
+    @Test
+    fun `flat playlist dump uses the flat fixture`() = runTest {
+        val fake = fake().flatPlaylistMetadata(FakeYtDlp.FLAT_PLAYLIST_METADATA)
+        val json = ytDlp(fake).dumpJson(
+            "https://www.youtube.com/playlist?list=PL1",
+            flatPlaylist = true,
+        ).jsonObject
+        val entry = json["entries"]!!.jsonArray.first().jsonObject
+        assertEquals("Test Track One", entry["title"]!!.jsonPrimitive.content)
+        assertNull(entry["track_number"])
     }
 
     @Test

@@ -209,8 +209,9 @@ class ListenBrainzReaderTest {
 
 class YouTubeMusicReaderTest {
     @Test
-    fun `maps entries, strips Topic and keeps source urls`() = runTest {
-        val fake = FakeYtDlp(Files.createTempDirectory("fake-ytm")).metadata(FakeYtDlp.PLAYLIST_METADATA)
+    fun `maps flat playlist entries, strips Topic and keeps source urls`() = runTest {
+        val fake = FakeYtDlp(Files.createTempDirectory("fake-ytm"))
+            .flatPlaylistMetadata(FakeYtDlp.FLAT_PLAYLIST_METADATA)
         val ytDlp = ProcessYtDlp(
             config = BackendConfig(
                 libraryDir = Files.createTempDirectory("lib"),
@@ -227,7 +228,10 @@ class YouTubeMusicReaderTest {
         assertEquals("Test Album", resolved.title)
         assertEquals(2, resolved.tracks.size)
         assertEquals("Test Artist", resolved.tracks[0].artists)
-        assertEquals("https://www.youtube.com/watch?v=yt1", resolved.tracks[0].sourceUrl)
+        assertEquals("Test Album", resolved.tracks[0].album)
+        assertEquals(1, resolved.tracks[0].trackNumber)
+        assertEquals(2, resolved.tracks[1].trackNumber)
+        assertEquals("https://music.youtube.com/watch?v=yt1", resolved.tracks[0].sourceUrl)
         assertEquals("yt1", resolved.tracks[0].externalIds.youtubeVideoId)
     }
 }

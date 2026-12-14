@@ -43,6 +43,11 @@ class FakeYtDlp(
         return this
     }
 
+    fun flatPlaylistMetadata(json: String): FakeYtDlp {
+        Files.writeString(scenarioDir.resolve("metadata-flat.json"), json)
+        return this
+    }
+
     fun video(json: String): FakeYtDlp {
         Files.writeString(scenarioDir.resolve("video.json"), json)
         return this
@@ -73,6 +78,29 @@ class FakeYtDlp(
 
         fun searchJson(vararg candidates: String): String =
             """{"entries":[${candidates.joinToString(",")}]}"""
+
+        const val FLAT_PLAYLIST_METADATA: String = """
+        {
+          "title": "Album - Test Album",
+          "entries": [
+            {
+              "id": "yt1",
+              "title": "Test Track One",
+              "channel": "Test Artist - Topic",
+              "duration": 200,
+              "url": "https://music.youtube.com/watch?v=yt1",
+              "thumbnails": [{"url": "https://example.test/art.jpg", "width": 1200, "height": 1200}]
+            },
+            {
+              "id": "yt2",
+              "title": "Test Track Two",
+              "uploader": "Test Artist",
+              "duration": 210,
+              "url": "https://www.youtube.com/watch?v=yt2"
+            }
+          ]
+        }
+        """
 
         const val PLAYLIST_METADATA: String = """
         {

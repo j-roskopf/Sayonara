@@ -33,13 +33,19 @@ class YouTubeMusicReader(
 
     suspend fun resolvePlaylist(listId: String): ResolvedSource {
         val url = "https://www.youtube.com/playlist?list=$listId"
-        val data = dump(url)
+        // Flat extraction lists every entry from the playlist pages without resolving each
+        // video's full metadata. Full extraction costs ~1-2 s per track, so a long playlist
+        // took minutes (and often hit the resolve timeout). Playlist order gives us the
+        // track number, and flat entries still carry title, channel, id, duration and art.
+        val data = dump(url, flatPlaylist = true)
         val playlistTitle = cleanAlbumTitle(data.string("title").orEmpty()).ifBlank { "YouTube Music" }
         val entries = data["entries"]?.jsonArray
         val tracks = if (entries.isNullOrEmpty()) {
             listOfNotNull(mapEntry(data, playlistTitle))
         } else {
-            entries.mapNotNull { element -> (element as? JsonObject)?.let { mapEntry(it, playlistTitle) } }
+            entries.mapIndexedNotNull { index, element ->
+                (element as? JsonObject)?.let { mapEntry(it, playlistTitle, trackNumber = index + 1) }
+            }
         }
         if (tracks.isEmpty()) {
             throw ApiException(
@@ -58,8 +64,8 @@ class YouTubeMusicReader(
         )
     }
 
-    private suspend fun dump(url: String): JsonObject = try {
-        ytDlp.dumpJson(url).jsonObject
+    private suspend fun dump(url: String, flatPlaylist: Boolean = false): JsonObject = try {
+        ytDlp.dumpJson(url, flatPlaylist = flatPlaylist).jsonObject
     } catch (error: YtDlpException) {
         throw ApiException(
             ApiErrorCodes.YtDlpError,
@@ -69,7 +75,11 @@ class YouTubeMusicReader(
         )
     }
 
-    private fun mapEntry(entry: JsonObject, fallbackAlbum: String): TrackMetadataDto? {
+    private fun mapEntry(
+        entry: JsonObject,
+        fallbackAlbum: String,
+        trackNumber: Int? = null,
+    ): TrackMetadataDto? {
         val title = (entry.string("track") ?: entry.string("alt_title") ?: entry.string("title"))
             ?.trim()
             .orEmpty()
@@ -108,7 +118,9 @@ class YouTubeMusicReader(
                     ?: entry.string("release_date")
                     ?: entry.string("upload_date"),
             ),
-            trackNumber = entry.string("track_number")?.toIntOrNull(),
+            // Full extraction sometimes reports track_number; flat entries don't, and playlist
+            // order is the track order for albums and playlists alike.
+            trackNumber = entry.string("track_number")?.toIntOrNull() ?: trackNumber,
             artworkUrl = thumbnailUrl(entry),
             sourceUrl = sourceUrl,
             externalIds = ExternalIdsDto(youtubeVideoId = videoId),

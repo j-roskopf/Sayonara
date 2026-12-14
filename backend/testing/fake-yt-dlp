@@ -13,6 +13,7 @@ if [ "${1:-}" = "--version" ]; then
 fi
 
 DUMP=0
+FLAT=0
 DOWNLOAD=0
 SEARCH=""
 URL=""
@@ -20,6 +21,7 @@ OUT=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --dump-single-json) DUMP=1 ;;
+    --flat-playlist) FLAT=1 ;;
     -x|--extract-audio) DOWNLOAD=1 ;;
     -o) shift; OUT="${1:-}" ;;
     ytsearch*) SEARCH="$1" ;;
@@ -78,7 +80,13 @@ fi
 if [ "$DUMP" = "1" ]; then
   case "$URL" in
     *playlist*|*list=*)
-      if [ -f "$DIR/metadata.json" ]; then cat "$DIR/metadata.json"; else cat "$DIR/video.json"; fi
+      if [ "$FLAT" = "1" ] && [ -f "$DIR/metadata-flat.json" ]; then
+        cat "$DIR/metadata-flat.json"
+      elif [ -f "$DIR/metadata.json" ]; then
+        cat "$DIR/metadata.json"
+      else
+        cat "$DIR/video.json"
+      fi
       ;;
     *)
       if [ -f "$DIR/video.json" ]; then cat "$DIR/video.json"; else cat "$DIR/metadata.json"; fi
