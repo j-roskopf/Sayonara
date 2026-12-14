@@ -150,7 +150,9 @@ actual fun initialRoutePath(): String? = null
 
 actual fun updateRoutePath(path: String) = Unit
 
-actual fun readsClipboardAutomatically(): Boolean = true
+// Reading the clipboard unprompted shows Android's clipboard preview on every launch,
+// so Android only reads it when the user taps the paste action.
+actual fun readsClipboardAutomatically(): Boolean = false
 
 actual fun openExternalUrl(url: String) {
     val context = AndroidContextHolder.applicationOrNull ?: return

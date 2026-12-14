@@ -143,7 +143,11 @@ class BackendCoreTest {
             setBody("""{"value":"secret-value"}""")
         }
         assertEquals(HttpStatusCode.OK, put.status)
-        assertFalse(put.bodyAsText().contains("secret-value"))
+        val putBody = put.bodyAsText()
+        assertFalse(putBody.contains("secret-value"))
+        // The client decodes this response as a SecretStatus, so it must not be empty.
+        assertTrue(putBody.contains("\"key\":\"${SecretKeys.PlexToken}\""))
+        assertTrue(putBody.contains("\"isSet\":true"))
 
         val list = client.get("/api/settings/secrets") {
             header(HttpHeaders.Authorization, "Bearer test-token")

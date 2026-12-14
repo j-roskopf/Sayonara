@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,8 +42,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Eye
+import com.composables.icons.lucide.EyeOff
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Plus
@@ -361,9 +365,21 @@ private fun MatchingSettings(state: SettingsUiState, actions: SettingsActions) {
 }
 
 @Composable
+private fun SecretVisibilityToggle(revealed: Boolean, key: String, onToggle: () -> Unit) {
+    IconButton(onClick = onToggle) {
+        Icon(
+            imageVector = if (revealed) Lucide.EyeOff else Lucide.Eye,
+            contentDescription = if (revealed) "Hide $key" else "Show $key",
+        )
+    }
+}
+
+@Composable
 private fun CredentialsSettings(state: SettingsUiState, actions: SettingsActions) {
     CredentialKeys.forEach { key ->
         var value by remember(key) { mutableStateOf("") }
+        var revealed by remember(key) { mutableStateOf(false) }
+        val transformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation()
         val status = state.secrets.firstOrNull { it.key == key }
         SurfaceCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -397,6 +413,10 @@ private fun CredentialsSettings(state: SettingsUiState, actions: SettingsActions
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
                     enabled = !locked,
+                    visualTransformation = transformation,
+                    trailingIcon = {
+                        SecretVisibilityToggle(revealed, key) { revealed = !revealed }
+                    },
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { actions.onUploadCookies(value); value = "" }, enabled = !locked) {
@@ -410,9 +430,12 @@ private fun CredentialsSettings(state: SettingsUiState, actions: SettingsActions
                     onValueChange = { value = it },
                     label = { Text("New value") },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = transformation,
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !locked,
+                    trailingIcon = {
+                        SecretVisibilityToggle(revealed, key) { revealed = !revealed }
+                    },
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { actions.onSetSecret(key, value); value = "" }, enabled = !locked) { Text("Save") }
