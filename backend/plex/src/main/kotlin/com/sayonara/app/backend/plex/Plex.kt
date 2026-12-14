@@ -394,46 +394,77 @@ class PlexConnectionTest(
             )
         }
         if (section != null && machineId.isSuccess) {
-            checks += pathMapCheck(client, settings.plex)
+            checks += pathMapCheck(client, section.key, settings.plex)
         }
         return CheckReport(passed = checks.all { it.passed }, checks = checks)
     }
 
+    private data class Sample(val title: String, val expected: String, val candidates: List<PlexTrack>)
+
     /**
-     * Searches Plex for each sampled track instead of listing the whole section. A section listing
-     * grows with the library and is the slowest call the test can make, and it only answers
-     * "indexed or not"; a search carries the path Plex actually holds, which is what tells a stale
-     * scan apart from a wrong path map.
+     * Searches per sampled track first, because a section listing grows with the library and is by
+     * far the slowest call the test can make. A search miss is not proof of absence though — Plex
+     * indexes the tag title, which rarely carries the "(feat. …)" suffix the source metadata does —
+     * so anything still unaccounted for is settled against one section listing, and only then.
      */
-    private suspend fun pathMapCheck(client: PlexClient, plexSettings: PlexSettings): CheckResult {
-        val tracks = duplicates.list(null, PathMapSampleSize, 0)
-        if (tracks.isEmpty()) {
+    private suspend fun pathMapCheck(
+        client: PlexClient,
+        sectionId: String,
+        plexSettings: PlexSettings,
+    ): CheckResult {
+        val records = duplicates.list(null, PathMapSampleSize, 0)
+        if (records.isEmpty()) {
             return CheckResult("pathMap", true, "No published tracks to check yet.")
         }
-        val problems = mutableListOf<String>()
-        for (record in tracks) {
+        val samples = records.map { record ->
             val expected = PathMap.plexPathForLocal(libraryDir.resolve(record.relativePath), plexSettings.pathMaps)
             // A search failure is not a path problem; saying so beats blaming every sampled track.
-            val matches = try {
-                client.searchTracks(record.title)
+            val candidates = try {
+                client.searchTracks(searchQuery(record.title))
             } catch (error: Exception) {
                 return CheckResult("pathMap", false, "Could not search Plex: ${error.message}")
             }
-            if (matches.any { PlexPaths.normalize(it.file.orEmpty()) == PlexPaths.normalize(expected) }) continue
-            val expectedName = expected.substringAfterLast('/')
-            val nearest = matches.firstOrNull { it.file?.substringAfterLast('/') == expectedName }
-                ?: matches.firstOrNull { it.file != null }
-            problems += if (nearest?.file != null) {
-                "'${record.title}' is indexed at '${nearest.file}', not '$expected'"
+            Sample(record.title, expected, candidates)
+        }
+        val unresolved = samples.filterNot { sample -> sample.candidates.any { holds(it, sample.expected) } }
+        val listing = if (unresolved.isEmpty()) {
+            emptyList()
+        } else {
+            try {
+                client.tracks(sectionId)
+            } catch (error: Exception) {
+                return CheckResult("pathMap", false, "Could not list the Plex section: ${error.message}")
+            }
+        }
+        val problems = unresolved.mapNotNull { sample ->
+            if (listing.any { holds(it, sample.expected) }) return@mapNotNull null
+            // A file indexed under the same name but a different root is a path map problem, and
+            // naming the root Plex uses is the whole answer.
+            val expectedName = sample.expected.substringAfterLast('/')
+            val elsewhere = (sample.candidates + listing)
+                .mapNotNull { it.file }
+                .firstOrNull { it.substringAfterLast('/') == expectedName }
+            if (elsewhere != null) {
+                "'${sample.title}' is indexed at '$elsewhere', not '${sample.expected}'"
             } else {
-                "'${record.title}' was not found in Plex (expected '$expected')"
+                "'${sample.title}' was not found in Plex (expected '${sample.expected}')"
             }
         }
         return when {
-            problems.isEmpty() -> CheckResult("pathMap", true, "Checked ${tracks.size} published tracks.")
-            else -> CheckResult("pathMap", false, summarize(problems, tracks.size))
+            problems.isEmpty() -> CheckResult("pathMap", true, "Checked ${records.size} published tracks.")
+            else -> CheckResult("pathMap", false, summarize(problems, records.size))
         }
     }
+
+    private fun holds(track: PlexTrack, expected: String): Boolean =
+        track.file != null && PlexPaths.normalize(track.file) == PlexPaths.normalize(expected)
+
+    /**
+     * Plex stores the tag title, so a query carrying "(feat. …)" or a remix suffix finds nothing.
+     * Widening it costs only recall in the result set; the exact path comparison still decides.
+     */
+    private fun searchQuery(title: String): String =
+        title.substringBefore(" (").trim().ifBlank { title }
 
     /** The detail renders as one line of body text, so only the first few problems are useful. */
     private fun summarize(problems: List<String>, sampled: Int): String {

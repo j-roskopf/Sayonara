@@ -46,7 +46,7 @@ class PlexSyncTest {
         val relativePath: String,
     )
 
-    private fun fixture(plexUrl: String, plex: PlexSettings): Fixture {
+    private fun fixture(plexUrl: String, plex: PlexSettings, title: String = "Track"): Fixture {
         val library = Files.createTempDirectory("plex-lib")
         val config = BackendConfig(
             libraryDir = library,
@@ -69,7 +69,7 @@ class PlexSyncTest {
         Files.createDirectories(target.parent)
         Files.writeString(target, "audio")
 
-        val metadata = TrackMetadataDto(title = "Track", artists = "Artist", album = "Album")
+        val metadata = TrackMetadataDto(title = title, artists = "Artist", album = "Album")
         val track = JobTrackDto(
             id = "track-1",
             index = 0,
@@ -267,6 +267,48 @@ class PlexSyncTest {
                 pathMap.detail.orEmpty().contains("/mnt/media/music/${fixture.relativePath}"),
                 "detail should name the indexed path, was: ${pathMap.detail}",
             )
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `a track Plex indexed without its feat suffix still matches`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(
+                fake.url(),
+                plexSettings(fake, Files.createTempDirectory("unused")),
+                title = "Lies (feat. Lana Del Rey)",
+            )
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            // Plex only ever sees the tag title, which drops the featured artist.
+            fake.indexedFiles = mutableListOf("/data/Music/${fixture.relativePath}")
+            fake.searchTitles = mutableMapOf("/data/Music/${fixture.relativePath}" to "Lies")
+            val pathMap = connectionTest(fixture).run().checks.single { it.name == "pathMap" }
+            assertTrue(pathMap.passed, "expected a match, was: ${pathMap.detail}")
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `a search that finds nothing falls back to the section listing`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(fake.url(), plexSettings(fake, Files.createTempDirectory("unused")))
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            fake.indexedFiles = mutableListOf("/data/Music/${fixture.relativePath}")
+            // Search answers nothing at all; the listing still holds the track.
+            fake.searchTitles = mutableMapOf("/data/Music/${fixture.relativePath}" to "something else")
+            val pathMap = connectionTest(fixture).run().checks.single { it.name == "pathMap" }
+            assertTrue(pathMap.passed, "listing should settle the match, was: ${pathMap.detail}")
         } finally {
             fake.stop()
         }

@@ -42,6 +42,9 @@ class FakePlexServer {
     var indexDelayMillis: Long = 0
     var forceFailure: Boolean = false
     var failSearch: Boolean = false
+
+    /** Title a file answers to under /search, when it differs from the file name. */
+    var searchTitles: MutableMap<String, String> = mutableMapOf()
     var playlists: MutableList<Playlist> = mutableListOf()
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -93,7 +96,7 @@ class FakePlexServer {
                 }
                 val query = call.request.queryParameters["query"].orEmpty()
                 call.respondXml(tracksXml(indexedFiles.mapIndexed { index, file ->
-                    val title = file.substringAfterLast('/').removeSuffix(".mp3")
+                    val title = searchTitles[file] ?: file.substringAfterLast('/').removeSuffix(".mp3")
                     Triple("key-$index", title, file)
                 }.filter { query.isBlank() || it.second.contains(query, ignoreCase = true) }))
             }
