@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -52,6 +53,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ClipboardPaste
+import com.composables.icons.lucide.Lucide
 import com.sayonara.app.api.AudioQuality
 import com.sayonara.app.api.DuplicateStatus
 import com.sayonara.app.api.SourceRef
@@ -82,6 +85,7 @@ data class NewJobActions(
     val onForceRedownloadChange: (Boolean) -> Unit,
     val onDownloadImmediatelyChange: (Boolean) -> Unit,
     val onUseClipboard: () -> Unit,
+    val onPasteClipboard: () -> Unit = {},
 )
 
 @Composable
@@ -108,6 +112,7 @@ fun NewJobRoute(
         }
     }
 
+    val scope = rememberCoroutineScope()
     val actions = remember(viewModel) {
         NewJobActions(
             onInputChange = viewModel::setInput,
@@ -123,10 +128,14 @@ fun NewJobRoute(
             onForceRedownloadChange = viewModel::setForceRedownload,
             onDownloadImmediatelyChange = viewModel::setDownloadImmediately,
             onUseClipboard = viewModel::useClipboardSuggestion,
+            onPasteClipboard = {
+                scope.launch {
+                    readClipboardText()?.let(viewModel::setInput)
+                }
+            },
         )
     }
 
-    val scope = rememberCoroutineScope()
     NewJobScreen(
         state = state,
         actions = actions,
@@ -177,6 +186,17 @@ fun NewJobScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (!readsClipboardAutomatically()) {
+                    TextButton(onClick = actions.onPasteClipboard) {
+                        Icon(
+                            imageVector = Lucide.ClipboardPaste,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Paste link from clipboard")
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 if (state.clipboardSuggestion != null) {

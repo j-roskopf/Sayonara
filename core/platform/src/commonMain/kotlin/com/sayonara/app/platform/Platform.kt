@@ -31,7 +31,10 @@ expect suspend fun pickFile(): PickedFile?
 
 expect suspend fun readClipboardText(): String?
 
-/** iOS must not read the clipboard unprompted (it shows a paste-permission prompt). */
+/**
+ * Whether the clipboard may be read unprompted. iOS shows a paste-permission prompt and
+ * Android shows a clipboard preview, so both read only from an explicit paste action.
+ */
 expect fun readsClipboardAutomatically(): Boolean
 
 /** Browser deep-link helpers. Desktop, Android and iOS return null / no-op. */

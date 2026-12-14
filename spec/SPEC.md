@@ -458,7 +458,7 @@ R5. `SharedLinkInbox` (core:platform) is a `Flow<String>` of incoming shared tex
   - Android: from the share activity intent.
   - iOS: read from the App Group container (`pending-shares.json`) on launch and foreground.
   - Desktop/web: never emits.
-  `ClipboardReader` reads text on demand when New Job is focused. On iOS it reads only through the user-tapped paste button or a `UIPasteControl`-style affordance, so iOS doesn't show the paste-permission prompt unprompted.
+  `ClipboardReader` reads text on demand when New Job is focused. On iOS and Android it reads only through the user-tapped paste button or a `UIPasteControl`-style affordance: iOS avoids the paste-permission prompt and Android avoids the system clipboard preview on launch.
 
 AC1. `ktor-client-mock` tests for every API method (path, method, body, error mapping), SSE parsing, reconnect and resume, and the polling fallback; a repository test where applying an event sequence gives the expected state.
 

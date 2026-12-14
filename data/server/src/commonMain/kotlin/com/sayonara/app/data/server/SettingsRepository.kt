@@ -8,6 +8,7 @@ import com.sayonara.app.api.SecretStatus
 import com.sayonara.app.api.ServerSettingsDto
 import com.sayonara.app.api.YtDlpStatus
 import com.sayonara.app.domain.UserMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,8 +64,10 @@ class SettingsRepository(private val api: SayonaraApi) {
         val status = api.setSecret(key, value)
         _secrets.value = _secrets.value.map { if (it.key == key) status else it }
         true
-    } catch (error: SayonaraApiException) {
-        _error.value = UserMessage(error.error.message)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        _error.value = secretError(error)
         false
     }
 
@@ -72,8 +75,10 @@ class SettingsRepository(private val api: SayonaraApi) {
         val status = api.clearSecret(key)
         _secrets.value = _secrets.value.map { if (it.key == key) status else it }
         true
-    } catch (error: SayonaraApiException) {
-        _error.value = UserMessage(error.error.message)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        _error.value = secretError(error)
         false
     }
 
@@ -83,9 +88,16 @@ class SettingsRepository(private val api: SayonaraApi) {
             if (it.key == com.sayonara.app.api.SecretKeys.YoutubeCookies) status else it
         }
         true
-    } catch (error: SayonaraApiException) {
-        _error.value = UserMessage(error.error.message)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        _error.value = secretError(error)
         false
+    }
+
+    private fun secretError(error: Exception): UserMessage = when (error) {
+        is SayonaraApiException -> UserMessage(error.error.message, error.error.details["hint"])
+        else -> UserMessage(error.message ?: "Could not update the credential.")
     }
 
     suspend fun testSpotify(): CheckReport = runCatching { api.spotifyTest() }

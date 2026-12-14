@@ -239,12 +239,14 @@ fun Route.apiRoutes(services: SayonaraServices) {
         put("/settings/secrets/{key}") {
             val key = call.parameters["key"] ?: validationFailed("Missing secret key.")
             val value = call.receive<SecretValue>().value
-            call.respond(services.secrets.set(key, value))
+            services.secrets.set(key, value)
+            call.respond(services.secrets.status(key))
         }
 
         delete("/settings/secrets/{key}") {
             val key = call.parameters["key"] ?: validationFailed("Missing secret key.")
-            call.respond(services.secrets.clear(key))
+            services.secrets.clear(key)
+            call.respond(services.secrets.status(key))
         }
 
         post("/settings/cookies") {
