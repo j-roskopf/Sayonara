@@ -7,12 +7,14 @@ import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
 import com.sayonara.app.api.JobSummaryDto
 import com.sayonara.app.api.JobTrackDto
+import com.sayonara.app.api.PlexJobStatus
 import com.sayonara.app.api.ReviewChoice
 import com.sayonara.app.api.TrackState
 import com.sayonara.app.data.server.JobsRepository
 import com.sayonara.app.data.server.SayonaraApiException
 import com.sayonara.app.domain.ConnectionState
 import com.sayonara.app.domain.UserMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -161,8 +163,23 @@ class JobDetailViewModel(
 
     init {
         viewModelScope.launch {
+            var lastPlexStatus: PlexJobStatus? = null
             jobs.jobDetails.collect { details ->
-                details[jobId]?.let { job -> _state.update { it.copy(job = job, loading = false) } }
+                val job = details[jobId] ?: return@collect
+                _state.update { it.copy(job = job, loading = false) }
+                val finishedPlex = job.plex == PlexJobStatus.Done || job.plex is PlexJobStatus.Failed
+                if (finishedPlex && job.plex != lastPlexStatus && job.plexReport == null) {
+                    launch {
+                        try {
+                            jobs.loadJob(jobId)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // Keep the existing job state if refresh fails.
+                        }
+                    }
+                }
+                lastPlexStatus = job.plex
             }
         }
         viewModelScope.launch {

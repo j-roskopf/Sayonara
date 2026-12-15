@@ -167,7 +167,9 @@ class ApiContractTest {
             roundTrip(job),
             roundTrip(job.toSummary()),
             roundTrip(PlexJobStatus.Failed("boom")),
-            roundTrip(PlexReport(listOf("/data/Music/a"), 1, listOf("x"), "List", true, "ok")),
+            roundTrip(PlexPlaylistDto("42", "Favorites", 18)),
+            roundTrip(PlexPlaylistTarget("42", "Favorites")),
+            roundTrip(PlexReport(listOf("/data/Music/a"), 1, listOf("x"), "List", true, "ok", playlistUpdated = true)),
             roundTrip(ResolveRequest(SourceInput.Text("spotify:album:x"))),
             roundTrip(
                 CreateJobRequest(
@@ -176,9 +178,18 @@ class ApiContractTest {
                     template = "{artist}/{title}",
                     quality = AudioQuality.Cbr192,
                     forceRedownload = true,
+                    plexPlaylist = PlexPlaylistTarget("42", "Favorites"),
                 ),
             ),
-            roundTrip(StartJobRequest(listOf("t1"), "{title}", AudioQuality.V0, true)),
+            roundTrip(
+                StartJobRequest(
+                    selectedTrackIds = listOf("t1"),
+                    template = "{title}",
+                    quality = AudioQuality.V0,
+                    forceRedownload = true,
+                    plexPlaylist = PlexPlaylistTarget("42", "Favorites"),
+                ),
+            ),
             roundTrip(ReviewChoice.Candidate("v")),
             roundTrip(ReviewChoice.Url("https://youtu.be/v")),
             roundTrip(ReviewChoice.Skip),

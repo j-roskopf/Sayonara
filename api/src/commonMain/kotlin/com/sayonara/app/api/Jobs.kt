@@ -222,6 +222,7 @@ data class JobDto(
     val counts: TrackCounts,
     val plex: PlexJobStatus,
     val plexReport: PlexReport? = null,
+    val plexPlaylist: PlexPlaylistTarget? = null,
     val createdAt: String,
     val updatedAt: String,
     val tracks: List<JobTrackDto> = emptyList(),
@@ -274,6 +275,19 @@ sealed interface PlexJobStatus {
 }
 
 @Serializable
+data class PlexPlaylistDto(
+    val ratingKey: String,
+    val title: String,
+    val trackCount: Int? = null,
+)
+
+@Serializable
+data class PlexPlaylistTarget(
+    val ratingKey: String,
+    val title: String,
+)
+
+@Serializable
 data class PlexReport(
     val refreshedFolders: List<String> = emptyList(),
     val matched: Int = 0,
@@ -281,6 +295,7 @@ data class PlexReport(
     val playlistTitle: String? = null,
     val playlistCreated: Boolean = false,
     val message: String? = null,
+    val playlistUpdated: Boolean = false,
 )
 
 @Serializable
@@ -296,6 +311,7 @@ data class CreateJobRequest(
     val template: String? = null,
     val quality: AudioQuality? = null,
     val forceRedownload: Boolean = false,
+    val plexPlaylist: PlexPlaylistTarget? = null,
 )
 
 @Serializable
@@ -304,6 +320,7 @@ data class StartJobRequest(
     val template: String,
     val quality: AudioQuality,
     val forceRedownload: Boolean = false,
+    val plexPlaylist: PlexPlaylistTarget? = null,
 )
 
 @Serializable

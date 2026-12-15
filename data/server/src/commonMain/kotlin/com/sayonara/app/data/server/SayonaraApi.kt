@@ -15,6 +15,7 @@ import com.sayonara.app.api.LayoutPreset
 import com.sayonara.app.api.LayoutPreview
 import com.sayonara.app.api.LayoutPreviewRequest
 import com.sayonara.app.api.Page
+import com.sayonara.app.api.PlexPlaylistDto
 import com.sayonara.app.api.PublishedTrackDto
 import com.sayonara.app.api.ResolveRequest
 import com.sayonara.app.api.ReviewChoice
@@ -231,6 +232,11 @@ class SayonaraApi(
     suspend fun spotifyTest(): CheckReport = postEmpty(ApiRoutes.SpotifyTest, ConnectionTestTimeoutMillis)
 
     suspend fun plexTest(): CheckReport = postEmpty(ApiRoutes.PlexTest, ConnectionTestTimeoutMillis)
+
+    suspend fun plexPlaylists(): List<PlexPlaylistDto> {
+        val response = client.get(base() + ApiRoutes.PlexPlaylists)
+        return decodeList(response, PlexPlaylistDto.serializer())
+    }
 
     suspend fun layoutPresets(): List<LayoutPreset> {
         val response = client.get(base() + ApiRoutes.LayoutPresets)

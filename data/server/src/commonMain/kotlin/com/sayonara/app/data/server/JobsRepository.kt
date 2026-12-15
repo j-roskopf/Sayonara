@@ -6,6 +6,7 @@ import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
 import com.sayonara.app.api.JobSummaryDto
 import com.sayonara.app.api.JobTrackDto
+import com.sayonara.app.api.PlexPlaylistTarget
 import com.sayonara.app.api.ReviewChoice
 import com.sayonara.app.api.ServerEvent
 import com.sayonara.app.api.SourceInput
@@ -127,13 +128,19 @@ class JobsRepository(
         }
     }
 
-    suspend fun create(input: SourceInput, template: String?, forceRedownload: Boolean = false): JobDto {
+    suspend fun create(
+        input: SourceInput,
+        template: String?,
+        forceRedownload: Boolean = false,
+        plexPlaylist: PlexPlaylistTarget? = null,
+    ): JobDto {
         val job = api.createJob(
             CreateJobRequest(
                 source = input,
                 autoStart = true,
                 template = template,
                 forceRedownload = forceRedownload,
+                plexPlaylist = plexPlaylist,
             ),
         )
         _jobDetails.update { it + (job.id to job) }

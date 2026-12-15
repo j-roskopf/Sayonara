@@ -3,12 +3,14 @@ package com.sayonara.app.backend
 import com.sayonara.app.api.SayonaraJson
 import com.sayonara.app.api.ServerEvent
 import com.sayonara.app.api.YtDlpUpdateResult
+import com.sayonara.app.api.toSummary
 import com.sayonara.app.backend.jobs.JobEngine
 import com.sayonara.app.backend.jobs.JobStore
 import com.sayonara.app.backend.jobs.PlexSyncer
 import com.sayonara.app.backend.matching.YouTubeMatcher
 import com.sayonara.app.backend.plex.PlexClient
 import com.sayonara.app.backend.plex.PlexConnectionTest
+import com.sayonara.app.backend.plex.PlexPlaylistsService
 import com.sayonara.app.backend.plex.PlexSync
 import com.sayonara.app.backend.publish.DuplicateIndex
 import com.sayonara.app.backend.publish.MountedPathDestination
@@ -150,18 +152,23 @@ fun createServices(
         jobStore = jobStore,
         duplicates = duplicates,
         libraryDir = config.libraryDir,
+        onJobUpdated = { updated -> events.emit(ServerEvent.JobUpdated(0, updated.toSummary())) },
     ).apply {
         createClient = { url, token -> PlexClient(plexHttpClient, url, token) }
     }
     engine.plexSyncer = PlexSyncer { jobId ->
         plexSync.sync(jobId)
-        Unit
     }
     val plexTest = PlexConnectionTest(
         settingsStore = settings,
         secrets = secrets,
         duplicates = duplicates,
         libraryDir = config.libraryDir,
+        createClient = { url, token -> PlexClient(plexHttpClient, url, token) },
+    )
+    val plexPlaylists = PlexPlaylistsService(
+        settingsStore = settings,
+        secrets = secrets,
         createClient = { url, token -> PlexClient(plexHttpClient, url, token) },
     )
 
@@ -200,6 +207,7 @@ fun createServices(
         csvUploads = csvUploads,
         updater = ytUpdater,
         plexTest = plexTest,
+        plexPlaylists = plexPlaylists,
         spotifyTest = { spotify.testConnection() },
     )
 }

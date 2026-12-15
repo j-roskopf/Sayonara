@@ -2,15 +2,16 @@ package com.sayonara.app.feature.newjob
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -57,6 +59,8 @@ import com.composables.icons.lucide.ClipboardPaste
 import com.composables.icons.lucide.Lucide
 import com.sayonara.app.api.AudioQuality
 import com.sayonara.app.api.DuplicateStatus
+import com.sayonara.app.api.PlexPlaylistDto
+import com.sayonara.app.api.PlexPlaylistTarget
 import com.sayonara.app.api.SourceRef
 import com.sayonara.app.domain.UserMessage
 import com.sayonara.app.platform.pickFile
@@ -86,6 +90,9 @@ data class NewJobActions(
     val onDownloadImmediatelyChange: (Boolean) -> Unit,
     val onUseClipboard: () -> Unit,
     val onPasteClipboard: () -> Unit = {},
+    val onAddToPlexPlaylistChange: (Boolean) -> Unit = {},
+    val onSelectPlexPlaylist: (PlexPlaylistDto) -> Unit = {},
+    val onRefreshPlexPlaylists: () -> Unit = {},
 )
 
 @Composable
@@ -133,6 +140,9 @@ fun NewJobRoute(
                     readClipboardText()?.let(viewModel::setInput)
                 }
             },
+            onAddToPlexPlaylistChange = viewModel::setAddToPlexPlaylist,
+            onSelectPlexPlaylist = viewModel::selectPlexPlaylist,
+            onRefreshPlexPlaylists = viewModel::refreshPlexPlaylists,
         )
     }
 
@@ -176,7 +186,7 @@ fun NewJobScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    val forms = state.parseError!!.supportedForms.take(4)
+                    val forms = state.parseError.supportedForms.take(4)
                     forms.forEach { form ->
                         Text(form, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -249,9 +259,25 @@ fun NewJobScreen(
                         )
                     }
                 }
+                if (state.plexEnabled) {
+                    Spacer(Modifier.height(10.dp))
+                    PlexPlaylistSection(
+                        enabled = state.addToPlexPlaylist,
+                        playlists = state.plexPlaylists,
+                        loading = state.plexPlaylistsLoading,
+                        loaded = state.plexPlaylistsLoaded,
+                        error = state.plexPlaylistsError,
+                        selected = state.selectedPlexPlaylist,
+                        busy = state.busy,
+                        onEnabledChange = actions.onAddToPlexPlaylistChange,
+                        onSelect = actions.onSelectPlexPlaylist,
+                        onRefresh = actions.onRefreshPlexPlaylists,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (state.error != null) {
                     Spacer(Modifier.height(10.dp))
-                    ErrorBanner(state.error!!.text, state.error!!.hint)
+                    ErrorBanner(state.error.text, state.error.hint)
                 }
             }
 
@@ -265,14 +291,25 @@ fun NewJobScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        "${state.selectedIds.size} of ${draft.tracks.size} selected",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Column {
+                        Text(
+                            "${state.selectedIds.size} of ${draft.tracks.size} selected",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (state.addToPlexPlaylist && state.selectedPlexPlaylist == null) {
+                            Text(
+                                "Choose a Plex playlist above to continue.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     Spacer(Modifier.weight(1f))
                     Button(
                         onClick = actions.onStart,
-                        enabled = !state.busy && state.selectedIds.isNotEmpty(),
+                        enabled = !state.busy &&
+                            state.selectedIds.isNotEmpty() &&
+                            (!state.addToPlexPlaylist || state.selectedPlexPlaylist != null),
                         modifier = Modifier.semantics { contentDescription = "Download selected tracks" },
                     ) {
                         if (state.busy) {
@@ -310,7 +347,10 @@ private fun PreviewSection(
             StateChip(if (state.selectedIds.isEmpty()) "None selected" else "${state.selectedIds.size} selected", com.sayonara.app.ui.ChipTone.Accent)
         }
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Box {
                 OutlinedButton(onClick = { layoutMenu = true }) { Text("Layout") }
                 DropdownMenu(expanded = layoutMenu, onDismissRequest = { layoutMenu = false }) {
@@ -421,3 +461,210 @@ private fun PreviewSection(
 }
 
 private fun duplicatePathHint(hasDuplicates: Boolean): Boolean = hasDuplicates
+
+@Composable
+private fun PlexPlaylistSection(
+    enabled: Boolean,
+    playlists: List<PlexPlaylistDto>,
+    loading: Boolean,
+    loaded: Boolean,
+    error: String?,
+    selected: PlexPlaylistTarget?,
+    busy: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    onSelect: (PlexPlaylistDto) -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var filter by remember { mutableStateOf("") }
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(
+                checked = enabled,
+                onCheckedChange = onEnabledChange,
+                enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = "Add to Plex playlist" },
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Add to Plex playlist", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = if (enabled && selected != null) {
+                        "Will add to “${selected.title}” after Plex sync."
+                    } else {
+                        "Optionally add downloaded tracks straight to a Plex playlist."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (enabled && selected != null) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
+        if (enabled) {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Plex playlists",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = onRefresh,
+                            enabled = !loading && !busy,
+                        ) {
+                            Text("Refresh")
+                        }
+                    }
+                    when {
+                        loading && playlists.isEmpty() -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Text(
+                                    text = "Loading Plex playlists…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        error != null -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                OutlinedButton(
+                                    onClick = onRefresh,
+                                    enabled = !loading && !busy,
+                                ) {
+                                    Text("Retry")
+                                }
+                            }
+                        }
+                        loaded && playlists.isEmpty() -> {
+                            Text(
+                                text = "No audio playlists found on your Plex server.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        else -> {
+                            if (playlists.size > 6) {
+                                OutlinedTextField(
+                                    value = filter,
+                                    onValueChange = { filter = it },
+                                    label = { Text("Filter playlists") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            val query = filter.trim()
+                            val visible = remember(playlists, query) {
+                                if (query.isEmpty()) {
+                                    playlists
+                                } else {
+                                    playlists.filter { it.title.contains(query, ignoreCase = true) }
+                                }
+                            }
+                            if (visible.isEmpty()) {
+                                Text(
+                                    text = "No playlists match “$query”.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 220.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    visible.forEach { playlist ->
+                                        PlexPlaylistRow(
+                                            playlist = playlist,
+                                            selected = selected?.ratingKey == playlist.ratingKey,
+                                            enabled = !busy,
+                                            onClick = { onSelect(playlist) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlexPlaylistRow(
+    playlist: PlexPlaylistDto,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = "Plex playlist ${playlist.title}" },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = if (enabled) onClick else null,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = playlist.title,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            playlist.trackCount?.let { count ->
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (count == 1) "1 track" else "$count tracks",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

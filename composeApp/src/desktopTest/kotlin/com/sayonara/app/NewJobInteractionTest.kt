@@ -1,7 +1,10 @@
 package com.sayonara.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -13,6 +16,8 @@ import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
 import com.sayonara.app.api.JobTrackDto
 import com.sayonara.app.api.PlexJobStatus
+import com.sayonara.app.api.PlexPlaylistDto
+import com.sayonara.app.api.PlexPlaylistTarget
 import com.sayonara.app.api.PublishedTrackDto
 import com.sayonara.app.api.SourceKind
 import com.sayonara.app.api.SourceSummary
@@ -98,6 +103,63 @@ class NewJobInteractionTest {
         assertEquals(listOf("track-1"), toggled)
         onNodeWithText("Download 2 tracks").performClick()
         assertTrue(started)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun plexPlaylistToggleShowsPlaylistsAndGatesStartUntilSelected() = runDesktopComposeUiTest(width = 1200, height = 1000) {
+        val playlists = listOf(
+            PlexPlaylistDto("pl-1", "Favorites", 12),
+            PlexPlaylistDto("pl-2", "Road Trip", 3),
+        )
+        var toggleCalls = 0
+        var chosenPlaylist: PlexPlaylistDto? = null
+        val playlistState = state.copy(
+            plexEnabled = true,
+            addToPlexPlaylist = true,
+            plexPlaylists = playlists,
+            plexPlaylistsLoaded = true,
+            selectedPlexPlaylist = null,
+        )
+        setContent {
+            SayonaraTheme(ThemePreference.Light) {
+                NewJobScreen(
+                    state = playlistState,
+                    actions = actions().copy(
+                        onAddToPlexPlaylistChange = { toggleCalls++ },
+                        onSelectPlexPlaylist = { chosenPlaylist = it },
+                    ),
+                    previewPath = { it.title },
+                ) {}
+            }
+        }
+        onNodeWithText("Favorites").assertExists()
+        onNodeWithText("12 tracks").assertExists()
+        onNodeWithContentDescription("Download selected tracks").assertIsNotEnabled()
+        onNodeWithContentDescription("Plex playlist Road Trip").performClick()
+        assertEquals(playlists[1], chosenPlaylist)
+        onNodeWithContentDescription("Add to Plex playlist").performClick()
+        assertEquals(1, toggleCalls)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun selectingAPlexPlaylistEnablesDownload() = runDesktopComposeUiTest(width = 1200, height = 1000) {
+        val playlists = listOf(PlexPlaylistDto("pl-1", "Favorites", 12))
+        val playlistState = state.copy(
+            plexEnabled = true,
+            addToPlexPlaylist = true,
+            plexPlaylists = playlists,
+            plexPlaylistsLoaded = true,
+            selectedPlexPlaylist = PlexPlaylistTarget("pl-1", "Favorites"),
+        )
+        setContent {
+            SayonaraTheme(ThemePreference.Light) {
+                NewJobScreen(playlistState, actions(), { it.title }) {}
+            }
+        }
+        onNodeWithText("Will add to “Favorites” after Plex sync.").assertExists()
+        onNodeWithContentDescription("Download selected tracks").assertIsEnabled()
     }
 
     @OptIn(ExperimentalTestApi::class)

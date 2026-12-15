@@ -5,6 +5,8 @@ import com.sayonara.app.api.BulkDeleteJobsRequest
 import com.sayonara.app.api.CreateJobRequest
 import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
+import com.sayonara.app.api.PlexPlaylistDto
+import com.sayonara.app.api.PlexPlaylistTarget
 import com.sayonara.app.api.ReviewChoice
 import com.sayonara.app.api.SayonaraJson
 import com.sayonara.app.api.ServerSettingsDto
@@ -86,7 +88,13 @@ class SayonaraApiTest {
     fun `startJob posts a StartJobRequest`() = runTest {
         api(jobJson).startJob(
             "job-1",
-            StartJobRequest(listOf("t1"), "{title}", AudioQuality.Cbr320, true),
+            StartJobRequest(
+                selectedTrackIds = listOf("t1"),
+                template = "{title}",
+                quality = AudioQuality.Cbr320,
+                forceRedownload = true,
+                plexPlaylist = PlexPlaylistTarget("pl-1", "Favorites"),
+            ),
         )
         val request = requests.last()
         assertEquals(HttpMethod.Post, request.method)
@@ -94,6 +102,15 @@ class SayonaraApiTest {
         val body = bodyText(request)
         assertTrue(body.contains("t1"))
         assertTrue(body.contains("cbr320"))
+        assertTrue(body.contains("Favorites"))
+    }
+
+    @Test
+    fun `plexPlaylists decodes the playlist list`() = runTest {
+        val playlists = api("""[{"ratingKey":"10","title":"Road Trip","trackCount":5}]""").plexPlaylists()
+        assertEquals(listOf(PlexPlaylistDto("10", "Road Trip", 5)), playlists)
+        assertEquals("https://server.test/api/plex/playlists", requests.last().url.toString())
+        assertEquals(HttpMethod.Get, requests.last().method)
     }
 
     @Test

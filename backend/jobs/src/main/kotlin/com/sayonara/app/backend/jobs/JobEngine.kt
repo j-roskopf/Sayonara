@@ -8,6 +8,7 @@ import com.sayonara.app.api.JobState
 import com.sayonara.app.api.JobTrackDto
 import com.sayonara.app.api.MatchDto
 import com.sayonara.app.api.PlexJobStatus
+import com.sayonara.app.api.PlexPlaylistTarget
 import com.sayonara.app.api.ReviewChoice
 import com.sayonara.app.api.ReviewReason
 import com.sayonara.app.api.SayonaraJson
@@ -170,11 +171,12 @@ class JobEngine(
         template: String? = null,
         quality: com.sayonara.app.api.AudioQuality? = null,
         forceRedownload: Boolean = false,
+        plexPlaylist: PlexPlaylistTarget? = null,
     ): JobDto {
         val job = resolve(source, template)
         val settings = settingsStore.load()
         val selected = job.tracks
-            .filter { it.duplicate is DuplicateStatus.None }
+            .filter { it.duplicate is DuplicateStatus.None || plexPlaylist != null }
             .map { it.id }
         return start(
             job.id,
@@ -183,6 +185,7 @@ class JobEngine(
                 template = template ?: job.template,
                 quality = quality ?: settings.downloads.defaultQuality,
                 forceRedownload = forceRedownload,
+                plexPlaylist = plexPlaylist,
             ),
         )
     }
@@ -228,6 +231,7 @@ class JobEngine(
             template = request.template,
             quality = request.quality,
             forceRedownload = request.forceRedownload,
+            plexPlaylist = request.plexPlaylist?.takeIf { it.ratingKey.isNotBlank() && it.title.isNotBlank() },
             state = JobState.Queued,
             counts = JobStore.countsOf(tracks.map { it.dto }),
             updatedAt = clock(),
