@@ -82,6 +82,9 @@ test("album resolve, download, library delete and review playlist", async ({ pag
   await expect(page.getByText("New Job").first()).toBeVisible({ timeout: 30_000 });
   await typeSource(page, "listenbrainz:testuser");
   await expect(page.getByText("Weekly Jams").first()).toBeVisible({ timeout: 60_000 });
+  await page.mouse.move(900, 500);
+  await page.mouse.wheel(0, 800);
+  await page.waitForTimeout(300);
   await page.getByText("Download 1 tracks", { exact: true }).click({ force: true });
 
   await expect(page.getByText("Needs review").first()).toBeVisible({ timeout: 120_000 });
