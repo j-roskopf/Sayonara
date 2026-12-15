@@ -40,6 +40,7 @@ class FakePlexServer {
     val addedPlaylistItems = mutableListOf<Pair<String, String>>()
     val deletedPlaylists = mutableListOf<String>()
     val requestedPaths = mutableListOf<String>()
+    val sectionListingCalls = mutableListOf<String>()
 
     /** Paths that were answered with JSON because the caller asked for it. */
     val jsonRequests = mutableListOf<String>()
@@ -49,6 +50,7 @@ class FakePlexServer {
     var indexDelayMillis: Long = 0
     var forceFailure: Boolean = false
     var failSearch: Boolean = false
+    var failSectionListing: Boolean = false
 
     /** Title a file answers to under /search, when it differs from the file name. */
     var searchTitles: MutableMap<String, String> = mutableMapOf()
@@ -92,6 +94,11 @@ class FakePlexServer {
                 call.respondXml("""<MediaContainer />""")
             }
             get("/library/sections/1/all") {
+                sectionListingCalls += call.request.path()
+                if (forceFailure || failSectionListing) {
+                    call.respondText("boom", status = HttpStatusCode.InternalServerError)
+                    return@get
+                }
                 call.respondXml(tracksXml(indexedFiles.mapIndexed { index, file ->
                     Triple("key-$index", file.substringAfterLast('/').removeSuffix(".mp3"), file)
                 }))

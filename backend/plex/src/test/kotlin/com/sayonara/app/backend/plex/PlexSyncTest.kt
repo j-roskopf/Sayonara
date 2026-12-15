@@ -450,6 +450,68 @@ class PlexSyncTest {
     }
 
     @Test
+    fun `matches tracks via search without listing the entire music section`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(
+                plexUrl = fake.url(),
+                plex = plexSettings(fake, Files.createTempDirectory("unused")),
+                sourceKind = SourceKind.SpotifyTrack,
+                playlistTitle = null,
+                targetPlexPlaylist = PlexPlaylistTarget("p-euro", "Euro"),
+            )
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            fake.indexedFiles = mutableListOf("/data/Music/${fixture.relativePath}")
+            fake.playlists = mutableListOf(FakePlexServer.Playlist("p-euro", "Euro"))
+            fake.failSectionListing = true
+
+            val job = sync(fixture, fake).sync(fixture.jobId)
+
+            assertEquals(PlexJobStatus.Done, job.plex)
+            assertTrue(fake.sectionListingCalls.isEmpty(), "Should not list the entire section when search matched")
+            assertEquals(1, fake.addedPlaylistItems.size)
+            assertEquals("p-euro", fake.addedPlaylistItems.first().first)
+            assertTrue(job.plexReport?.playlistUpdated == true)
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `falls back to section listing when search misses the indexed title`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(
+                plexUrl = fake.url(),
+                plex = plexSettings(fake, Files.createTempDirectory("unused")),
+                sourceKind = SourceKind.SpotifyTrack,
+                playlistTitle = null,
+                targetPlexPlaylist = PlexPlaylistTarget("p-euro", "Euro"),
+            )
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            fake.indexedFiles = mutableListOf("/data/Music/${fixture.relativePath}")
+            fake.searchTitles = mutableMapOf("/data/Music/${fixture.relativePath}" to "Different Tag Title")
+            fake.playlists = mutableListOf(FakePlexServer.Playlist("p-euro", "Euro"))
+
+            val job = sync(fixture, fake).sync(fixture.jobId)
+
+            assertEquals(PlexJobStatus.Done, job.plex)
+            assertEquals(1, fake.sectionListingCalls.size)
+            assertEquals(1, fake.addedPlaylistItems.size)
+            assertEquals("p-euro", fake.addedPlaylistItems.first().first)
+            assertTrue(job.plexReport?.playlistUpdated == true)
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
     fun `playlists service lists non-smart audio playlists sorted by title`() = runTest {
         val fake = FakePlexServer()
         try {
