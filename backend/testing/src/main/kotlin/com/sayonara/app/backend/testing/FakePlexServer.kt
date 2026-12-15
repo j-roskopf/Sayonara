@@ -25,12 +25,19 @@ import kotlinx.coroutines.launch
  * A small Plex HTTP stand-in that records calls and can delay indexing. Test-only.
  */
 class FakePlexServer {
-    data class Playlist(val id: String, val title: String)
+    data class Playlist(
+        val id: String,
+        val title: String,
+        val playlistType: String = "audio",
+        val smart: Boolean = false,
+        val itemKeys: MutableList<String> = mutableListOf(),
+    )
 
     val refreshedPaths = mutableListOf<String>()
     val wholeSectionRefreshes = mutableListOf<Boolean>()
     val lockedTitles = mutableListOf<Pair<String, String>>()
     val createdPlaylists = mutableListOf<Pair<String, String>>()
+    val addedPlaylistItems = mutableListOf<Pair<String, String>>()
     val deletedPlaylists = mutableListOf<String>()
     val requestedPaths = mutableListOf<String>()
 
@@ -107,11 +114,51 @@ class FakePlexServer {
                 call.respondXml("""<MediaContainer />""")
             }
             get("/playlists") {
+                if (forceFailure) {
+                    call.respondText("boom", status = HttpStatusCode.InternalServerError)
+                    return@get
+                }
                 call.respondXml(
                     "<MediaContainer>" + playlists.joinToString("") {
-                        """<Playlist ratingKey="${it.id}" title="${escape(it.title)}" playlistType="audio" />"""
+                        val smartFlag = if (it.smart) "1" else "0"
+                        """<Playlist ratingKey="${it.id}" title="${escape(it.title)}" playlistType="${escape(it.playlistType)}" smart="$smartFlag" leafCount="${it.itemKeys.size}" />"""
                     } + "</MediaContainer>",
                 )
+            }
+            get("/playlists/{id}/items") {
+                if (forceFailure) {
+                    call.respondText("boom", status = HttpStatusCode.InternalServerError)
+                    return@get
+                }
+                val id = call.parameters["id"].orEmpty()
+                val playlist = playlists.firstOrNull { it.id == id }
+                if (playlist == null) {
+                    call.respondText("not found", status = HttpStatusCode.NotFound)
+                    return@get
+                }
+                val xml = "<MediaContainer>" + playlist.itemKeys.joinToString("") { key ->
+                    """<Track ratingKey="${escape(key)}" title="${escape(key)}" />"""
+                } + "</MediaContainer>"
+                call.respondXml(xml)
+            }
+            put("/playlists/{id}/items") {
+                if (forceFailure) {
+                    call.respondText("boom", status = HttpStatusCode.InternalServerError)
+                    return@put
+                }
+                val id = call.parameters["id"].orEmpty()
+                val playlist = playlists.firstOrNull { it.id == id }
+                if (playlist == null) {
+                    call.respondText("not found", status = HttpStatusCode.NotFound)
+                    return@put
+                }
+                val uri = call.request.queryParameters["uri"].orEmpty()
+                addedPlaylistItems += id to uri
+                val keys = uri.substringAfterLast("/metadata/", missingDelimiterValue = "")
+                    .split(',')
+                    .filter { it.isNotBlank() }
+                playlist.itemKeys += keys
+                call.respondXml("""<MediaContainer />""")
             }
             post("/playlists") {
                 if (forceFailure) {

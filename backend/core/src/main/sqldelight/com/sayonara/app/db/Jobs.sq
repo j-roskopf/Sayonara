@@ -1,12 +1,12 @@
 insertJob:
 INSERT INTO jobs(id, state, source_kind, source_input, source_title, playlist_title, template, quality,
-  force_redownload, plex_status, plex_report, error, created_at, updated_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+  force_redownload, plex_status, plex_report, plex_playlist, error, created_at, updated_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 replaceJob:
 UPDATE jobs SET state = ?, source_kind = ?, source_input = ?, source_title = ?, playlist_title = ?,
-  template = ?, quality = ?, force_redownload = ?, plex_status = ?, plex_report = ?, error = ?,
-  updated_at = ?, expires_at = ?
+  template = ?, quality = ?, force_redownload = ?, plex_status = ?, plex_report = ?, plex_playlist = ?,
+  error = ?, updated_at = ?, expires_at = ?
 WHERE id = ?;
 
 updateJobState:

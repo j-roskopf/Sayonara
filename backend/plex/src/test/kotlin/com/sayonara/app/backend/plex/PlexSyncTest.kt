@@ -5,9 +5,11 @@ import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.JobState
 import com.sayonara.app.api.JobTrackDto
 import com.sayonara.app.api.PlexJobStatus
+import com.sayonara.app.api.PlexPlaylistTarget
 import com.sayonara.app.api.PlexSettings
 import com.sayonara.app.api.SecretKeys
 import com.sayonara.app.api.ServerSettingsDto
+import com.sayonara.app.api.SkipReason
 import com.sayonara.app.api.SourceKind
 import com.sayonara.app.api.SourceSummary
 import com.sayonara.app.api.TrackCounts
@@ -46,7 +48,15 @@ class PlexSyncTest {
         val relativePath: String,
     )
 
-    private fun fixture(plexUrl: String, plex: PlexSettings, title: String = "Track"): Fixture {
+    private fun fixture(
+        plexUrl: String,
+        plex: PlexSettings,
+        title: String = "Track",
+        sourceKind: SourceKind = SourceKind.SpotifyPlaylist,
+        playlistTitle: String? = "Weekly Playlist 2026-05-05",
+        targetPlexPlaylist: PlexPlaylistTarget? = null,
+        trackState: TrackState? = null,
+    ): Fixture {
         val library = Files.createTempDirectory("plex-lib")
         val config = BackendConfig(
             libraryDir = library,
@@ -70,22 +80,24 @@ class PlexSyncTest {
         Files.writeString(target, "audio")
 
         val metadata = TrackMetadataDto(title = title, artists = "Artist", album = "Album")
+        val actualState = trackState ?: TrackState.Published(relative)
         val track = JobTrackDto(
             id = "track-1",
             index = 0,
             selected = true,
             metadata = metadata,
             plannedPath = relative,
-            state = TrackState.Published(relative),
+            state = actualState,
         )
         val job = JobDto(
             id = "job-1",
             state = JobState.Completed,
-            source = SourceSummary(SourceKind.SpotifyPlaylist, "Playlist", "Weekly Playlist 2026-05-05", "spotify:playlist:x"),
+            source = SourceSummary(sourceKind, "Playlist", playlistTitle, "spotify:playlist:x"),
             template = "{artist}/{album}/{title}",
             quality = AudioQuality.V0,
-            counts = TrackCounts(total = 1, published = 1),
+            counts = JobStore.countsOf(listOf(track)),
             plex = PlexJobStatus.NotConfigured,
+            plexPlaylist = targetPlexPlaylist,
             createdAt = "2026-12-12T00:00:00Z",
             updatedAt = "2026-12-12T00:00:00Z",
             tracks = listOf(track),
@@ -332,6 +344,132 @@ class PlexSyncTest {
                 pathMap.detail.orEmpty().startsWith("Could not search Plex"),
                 "detail should name the search failure, was: ${pathMap.detail}",
             )
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `adds a single downloaded track to an existing target Plex playlist`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(
+                plexUrl = fake.url(),
+                plex = plexSettings(fake, Files.createTempDirectory("unused")).copy(createPlaylists = false),
+                sourceKind = SourceKind.SpotifyTrack,
+                playlistTitle = null,
+                targetPlexPlaylist = PlexPlaylistTarget("p-road", "Road Trip"),
+            )
+            fixture.settings.save(
+                fixture.settings.load().copy(
+                    plex = plexSettings(fake, fixture.config.libraryDir).copy(createPlaylists = false),
+                ),
+                null,
+            )
+            fake.indexedFiles = mutableListOf("/data/Music/${fixture.relativePath}")
+            fake.playlists = mutableListOf(FakePlexServer.Playlist("p-road", "Road Trip"))
+
+            val job = sync(fixture, fake).sync(fixture.jobId)
+
+            assertEquals(PlexJobStatus.Done, job.plex)
+            assertTrue(fake.createdPlaylists.isEmpty())
+            assertTrue(fake.deletedPlaylists.isEmpty())
+            assertEquals(1, fake.addedPlaylistItems.size)
+            assertEquals("p-road", fake.addedPlaylistItems.first().first)
+            assertTrue(fake.addedPlaylistItems.first().second.contains("metadata/key-0"))
+            assertEquals("Road Trip", job.plexReport?.playlistTitle)
+            assertTrue(job.plexReport?.playlistUpdated == true)
+            assertFalse(job.plexReport?.playlistCreated == true)
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `re-syncing skips tracks already present in the target Plex playlist`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(
+                plexUrl = fake.url(),
+                plex = plexSettings(fake, Files.createTempDirectory("unused")),
+                sourceKind = SourceKind.SpotifyTrack,
+                playlistTitle = null,
+                targetPlexPlaylist = PlexPlaylistTarget("p-road", "Road Trip"),
+            )
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            fake.indexedFiles = mutableListOf("/data/Music/${fixture.relativePath}")
+            fake.playlists = mutableListOf(
+                FakePlexServer.Playlist("p-road", "Road Trip", itemKeys = mutableListOf("key-0")),
+            )
+
+            val job = sync(fixture, fake).sync(fixture.jobId)
+
+            assertEquals(PlexJobStatus.Done, job.plex)
+            assertTrue(fake.addedPlaylistItems.isEmpty())
+            assertFalse(job.plexReport?.playlistUpdated == true)
+            assertEquals("Already in 'Road Trip'.", job.plexReport?.message)
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `adds an already-in-library duplicate track to the target Plex playlist without rescanning`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val relative = "Artist/Album/Track.mp3"
+            val fixture = fixture(
+                plexUrl = fake.url(),
+                plex = plexSettings(fake, Files.createTempDirectory("unused")),
+                sourceKind = SourceKind.SpotifyTrack,
+                playlistTitle = null,
+                targetPlexPlaylist = PlexPlaylistTarget("p-fav", "Favorites"),
+                trackState = TrackState.Skipped(SkipReason.Duplicate, relative),
+            )
+            fixture.settings.save(
+                fixture.settings.load().copy(plex = plexSettings(fake, fixture.config.libraryDir)),
+                null,
+            )
+            fake.indexedFiles = mutableListOf("/data/Music/$relative")
+            fake.playlists = mutableListOf(FakePlexServer.Playlist("p-fav", "Favorites"))
+
+            val job = sync(fixture, fake).sync(fixture.jobId)
+
+            assertEquals(PlexJobStatus.Done, job.plex)
+            assertTrue(fake.refreshedPaths.isEmpty())
+            assertTrue(fake.wholeSectionRefreshes.isEmpty())
+            assertEquals(1, fake.addedPlaylistItems.size)
+            assertEquals("p-fav", fake.addedPlaylistItems.first().first)
+            assertTrue(job.plexReport?.playlistUpdated == true)
+        } finally {
+            fake.stop()
+        }
+    }
+
+    @Test
+    fun `playlists service lists non-smart audio playlists sorted by title`() = runTest {
+        val fake = FakePlexServer()
+        try {
+            val fixture = fixture(fake.url(), plexSettings(fake, Files.createTempDirectory("unused")))
+            fake.playlists = mutableListOf(
+                FakePlexServer.Playlist("p-z", "Workout", itemKeys = mutableListOf("a", "b")),
+                FakePlexServer.Playlist("p-a", "Chill"),
+                FakePlexServer.Playlist("p-smart", "Recently Added", smart = true),
+                FakePlexServer.Playlist("p-vid", "Movies", playlistType = "video"),
+            )
+            val service = PlexPlaylistsService(
+                settingsStore = fixture.settings,
+                secrets = fixture.secrets,
+                createClient = { url, token -> PlexClient(HttpClient(CIO), url, token) },
+            )
+
+            val playlists = service.list()
+
+            assertEquals(listOf("Chill", "Workout"), playlists.map { it.title })
+            assertEquals(listOf(0, 2), playlists.map { it.trackCount })
         } finally {
             fake.stop()
         }

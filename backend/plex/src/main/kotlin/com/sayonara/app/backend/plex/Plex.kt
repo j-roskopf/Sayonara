@@ -1,9 +1,12 @@
 package com.sayonara.app.backend.plex
 
+import com.sayonara.app.api.ApiErrorCodes
 import com.sayonara.app.api.CheckReport
 import com.sayonara.app.api.CheckResult
+import com.sayonara.app.api.PlexPlaylistDto
 import com.sayonara.app.api.PlexReport
 import com.sayonara.app.api.PlexSettings
+import com.sayonara.app.backend.ApiException
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.request
@@ -11,10 +14,12 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import java.io.ByteArrayInputStream
 import java.net.URLEncoder
 import java.nio.file.Path
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 data class PlexTrack(
@@ -101,18 +106,32 @@ class PlexClient(
         )
     }
 
-    data class Playlist(val ratingKey: String, val title: String)
+    data class Playlist(
+        val ratingKey: String,
+        val title: String,
+        val playlistType: String? = null,
+        val smart: Boolean = false,
+        val leafCount: Int? = null,
+    )
 
     suspend fun playlists(): List<Playlist> {
         val document = parse(requestRaw("/playlists"))
         val nodes = document.getElementsByTagName("Playlist")
         return (0 until nodes.length).mapNotNull { index ->
             val node = nodes.item(index)
-            val ratingKey = node.attributes?.getNamedItem("ratingKey")?.nodeValue ?: return@mapNotNull null
-            val title = node.attributes?.getNamedItem("title")?.nodeValue.orEmpty()
-            Playlist(ratingKey, title)
+            val attrs = node.attributes ?: return@mapNotNull null
+            val ratingKey = attrs.getNamedItem("ratingKey")?.nodeValue ?: return@mapNotNull null
+            val title = attrs.getNamedItem("title")?.nodeValue.orEmpty()
+            val playlistType = attrs.getNamedItem("playlistType")?.nodeValue
+            val smartAttr = attrs.getNamedItem("smart")?.nodeValue
+            val smart = smartAttr == "1" || smartAttr.equals("true", ignoreCase = true)
+            val leafCount = attrs.getNamedItem("leafCount")?.nodeValue?.toIntOrNull()
+            Playlist(ratingKey, title, playlistType, smart, leafCount)
         }
     }
+
+    suspend fun playlistItemKeys(ratingKey: String): Set<String> =
+        parseTracks(parse(requestRaw("/playlists/$ratingKey/items"))).map { it.ratingKey }.toSet()
 
     suspend fun deletePlaylist(ratingKey: String) {
         requestRaw("/playlists/$ratingKey", HttpMethod.Delete)
@@ -127,6 +146,17 @@ class PlexClient(
         requestRaw(
             "/playlists?type=audio&title=$encodedTitle&smart=0&uri=$encodedUri",
             HttpMethod.Post,
+        )
+    }
+
+    suspend fun addToPlaylist(ratingKey: String, machineId: String, trackKeys: List<String>) {
+        if (trackKeys.isEmpty()) return
+        val uri = "server://$machineId/com.plexapp.plugins.library/library/metadata/" +
+            trackKeys.joinToString(",")
+        val encodedUri = URLEncoder.encode(uri, Charsets.UTF_8)
+        requestRaw(
+            "/playlists/$ratingKey/items?uri=$encodedUri",
+            HttpMethod.Put,
         )
     }
 
@@ -210,6 +240,7 @@ class PlexSync(
         throw IllegalStateException("PlexClient factory not configured")
     },
     private val sleep: suspend (Long) -> Unit = { delay(it) },
+    private val onJobUpdated: suspend (com.sayonara.app.api.JobDto) -> Unit = {},
 ) {
     var createClient: (String, String) -> PlexClient = clientFactory
 
@@ -221,15 +252,18 @@ class PlexSync(
         val token = secrets.get(com.sayonara.app.api.SecretKeys.PlexToken)
         if (!plexSettings.enabled || url.isNullOrBlank() || token.isNullOrBlank() || plexSettings.sectionId.isNullOrBlank()) {
             jobStore.setPlex(jobId, com.sayonara.app.api.PlexJobStatus.NotConfigured, null)
-            return jobStore.get(jobId) ?: job
+            return (jobStore.get(jobId) ?: job).also { onJobUpdated(it) }
         }
         jobStore.setPlex(jobId, com.sayonara.app.api.PlexJobStatus.Pending, null)
         jobStore.setPlex(jobId, com.sayonara.app.api.PlexJobStatus.Running, null)
+        jobStore.get(jobId)?.let { onJobUpdated(it) }
         return try {
             val client = createClient(url, token)
             val report = performSync(client, job, plexSettings, settings)
             jobStore.setPlex(jobId, com.sayonara.app.api.PlexJobStatus.Done, report)
-            jobStore.get(jobId) ?: job
+            (jobStore.get(jobId) ?: job).also { onJobUpdated(it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Throwable) {
             val message = error.message ?: "Plex sync failed."
             jobStore.setPlex(
@@ -237,7 +271,7 @@ class PlexSync(
                 com.sayonara.app.api.PlexJobStatus.Failed(message),
                 com.sayonara.app.api.PlexReport(message = message),
             )
-            jobStore.get(jobId) ?: job
+            (jobStore.get(jobId) ?: job).also { onJobUpdated(it) }
         }
     }
 
@@ -253,33 +287,44 @@ class PlexSync(
             val state = track.state as com.sayonara.app.api.TrackState.Published
             libraryDir.resolve(state.relativePath)
         }
-        val folders = if (plexSettings.pathMaps.isEmpty()) {
+        val folders = if (plexSettings.pathMaps.isEmpty() || localFiles.isEmpty()) {
             emptyList()
         } else {
             localFiles.map { PathMap.plexPathForLocal(it.parent, plexSettings.pathMaps) }.distinct()
         }
-        if (folders.isEmpty()) {
-            client.refreshSection(sectionId, null)
-        } else {
-            folders.forEach { folder -> client.refreshSection(sectionId, folder) }
-        }
-
-        sleep(plexSettings.scanWaitSeconds * 1000L)
 
         val fileMap = mutableMapOf<String, String>()
-        val deadline = System.currentTimeMillis() + plexSettings.matchTimeoutSeconds * 1000L
-        var attempts = 0
-        while (true) {
-            attempts++
-            client.tracks(sectionId).forEach { track ->
-                track.file?.let { fileMap[PlexPaths.normalize(it)] = track.ratingKey }
+        if (published.isNotEmpty()) {
+            if (folders.isEmpty()) {
+                client.refreshSection(sectionId, null)
+            } else {
+                folders.forEach { folder -> client.refreshSection(sectionId, folder) }
             }
-            val missing = localFiles.filter { local ->
-                val plexPath = PathMap.plexPathForLocal(local, plexSettings.pathMaps)
-                PlexPaths.normalize(plexPath) !in fileMap
+
+            sleep(plexSettings.scanWaitSeconds * 1000L)
+
+            val deadline = System.currentTimeMillis() + plexSettings.matchTimeoutSeconds * 1000L
+            while (true) {
+                client.tracks(sectionId).forEach { track ->
+                    track.file?.let { fileMap[PlexPaths.normalize(it)] = track.ratingKey }
+                }
+                val missing = localFiles.filter { local ->
+                    val plexPath = PathMap.plexPathForLocal(local, plexSettings.pathMaps)
+                    PlexPaths.normalize(plexPath) !in fileMap
+                }
+                if (missing.isEmpty() || System.currentTimeMillis() >= deadline) break
+                sleep(plexSettings.matchWaitSeconds * 1000L)
             }
-            if (missing.isEmpty() || System.currentTimeMillis() >= deadline) break
-            sleep(plexSettings.matchWaitSeconds * 1000L)
+        } else {
+            val hasDuplicatePaths = job.tracks.any { track ->
+                val state = track.state
+                state is com.sayonara.app.api.TrackState.Skipped && state.existingPath != null
+            }
+            if (hasDuplicatePaths && (job.plexPlaylist != null || (settings.plex.createPlaylists && !job.source.playlistTitle.isNullOrBlank()))) {
+                client.tracks(sectionId).forEach { track ->
+                    track.file?.let { fileMap[PlexPaths.normalize(it)] = track.ratingKey }
+                }
+            }
         }
 
         val matchedKeys = mutableListOf<String>()
@@ -290,7 +335,13 @@ class PlexSync(
             val plexPath = PathMap.plexPathForLocal(local, plexSettings.pathMaps)
             var key = fileMap[PlexPaths.normalize(plexPath)]
             if (key == null) {
-                val search = runCatching { client.searchTracks(track.metadata.title) }.getOrDefault(emptyList())
+                val search = try {
+                    client.searchTracks(track.metadata.title)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
                 key = search.firstOrNull { result ->
                     result.file?.let {
                         PlexPaths.normalize(it) == PlexPaths.normalize(plexPath)
@@ -302,9 +353,76 @@ class PlexSync(
             } else {
                 matchedKeys += key
                 if (settings.plex.lockTitles) {
-                    runCatching { client.lockTitle(sectionId, key, track.metadata.title) }
+                    try {
+                        client.lockTitle(sectionId, key, track.metadata.title)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Best-effort title lock.
+                    }
                 }
             }
+        }
+
+        val duplicateKeys = job.tracks.mapNotNull { track ->
+            val state = track.state
+            if (state is com.sayonara.app.api.TrackState.Skipped && state.existingPath != null) {
+                val local = libraryDir.resolve(state.existingPath)
+                val plexPath = PathMap.plexPathForLocal(local, plexSettings.pathMaps)
+                fileMap[PlexPaths.normalize(plexPath)]
+            } else {
+                null
+            }
+        }
+        val trackKeys = (matchedKeys + duplicateKeys).distinct()
+
+        val targetPlaylist = job.plexPlaylist
+        if (targetPlaylist != null) {
+            if (trackKeys.isEmpty()) {
+                return PlexReport(
+                    refreshedFolders = folders,
+                    matched = matchedKeys.size,
+                    unmatched = unmatched,
+                    playlistTitle = targetPlaylist.title,
+                    playlistCreated = false,
+                    playlistUpdated = false,
+                    message = "No matched tracks to add to '${targetPlaylist.title}'.",
+                )
+            }
+            val existingKeys = try {
+                client.playlistItemKeys(targetPlaylist.ratingKey)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptySet()
+            }
+            val keysToAdd = trackKeys.filterNot { it in existingKeys }
+            if (keysToAdd.isEmpty()) {
+                return PlexReport(
+                    refreshedFolders = folders,
+                    matched = matchedKeys.size,
+                    unmatched = unmatched,
+                    playlistTitle = targetPlaylist.title,
+                    playlistCreated = false,
+                    playlistUpdated = false,
+                    message = "Already in '${targetPlaylist.title}'.",
+                )
+            }
+            client.addToPlaylist(
+                ratingKey = targetPlaylist.ratingKey,
+                machineId = client.identityMachineId(),
+                trackKeys = keysToAdd,
+            )
+            val noun = if (keysToAdd.size == 1) "track" else "tracks"
+            return PlexReport(
+                refreshedFolders = folders,
+                matched = matchedKeys.size,
+                unmatched = unmatched,
+                playlistTitle = targetPlaylist.title,
+                playlistCreated = false,
+                playlistUpdated = true,
+                message = "Added ${keysToAdd.size} $noun to '${targetPlaylist.title}'.",
+            )
         }
 
         var playlistCreated = false
@@ -325,17 +443,6 @@ class PlexSync(
                     )
                 }
             }
-            val duplicateKeys = job.tracks.mapNotNull { track ->
-                val state = track.state
-                if (state is com.sayonara.app.api.TrackState.Skipped && state.existingPath != null) {
-                    val local = libraryDir.resolve(state.existingPath)
-                    val plexPath = PathMap.plexPathForLocal(local, plexSettings.pathMaps)
-                    fileMap[PlexPaths.normalize(plexPath)]
-                } else {
-                    null
-                }
-            }
-            val trackKeys = (matchedKeys + duplicateKeys).distinct()
             if (trackKeys.isNotEmpty()) {
                 client.createPlaylist(
                     title = playlistTitle,
@@ -353,6 +460,46 @@ class PlexSync(
             playlistTitle = playlistTitle,
             playlistCreated = playlistCreated,
         )
+    }
+}
+
+class PlexPlaylistsService(
+    private val settingsStore: com.sayonara.app.backend.SettingsStore,
+    private val secrets: com.sayonara.app.backend.SecretsStore,
+    private val createClient: (String, String) -> PlexClient,
+) {
+    suspend fun list(): List<PlexPlaylistDto> {
+        val plexSettings = settingsStore.load().plex
+        val url = secrets.get(com.sayonara.app.api.SecretKeys.PlexUrl)?.trimEnd('/')
+        val token = secrets.get(com.sayonara.app.api.SecretKeys.PlexToken)
+        if (!plexSettings.enabled || url.isNullOrBlank() || token.isNullOrBlank()) {
+            throw ApiException(
+                ApiErrorCodes.InvalidState,
+                "Plex is not enabled or configured.",
+                HttpStatusCode.Conflict,
+            )
+        }
+        val client = createClient(url, token)
+        return try {
+            client.playlists()
+                .filter { (it.playlistType == null || it.playlistType == "audio") && !it.smart }
+                .sortedBy { it.title.lowercase() }
+                .map { PlexPlaylistDto(ratingKey = it.ratingKey, title = it.title, trackCount = it.leafCount) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: PlexException) {
+            throw ApiException(
+                ApiErrorCodes.Internal,
+                error.message ?: "Could not load Plex playlists.",
+                HttpStatusCode.BadGateway,
+            )
+        } catch (error: Exception) {
+            throw ApiException(
+                ApiErrorCodes.Internal,
+                "Could not reach Plex: ${error.message ?: "unknown error"}",
+                HttpStatusCode.BadGateway,
+            )
+        }
     }
 }
 

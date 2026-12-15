@@ -462,10 +462,20 @@ private fun JobHeader(job: JobDto, actions: JobDetailActions, pending: Set<Strin
             "pending ${job.counts.pending} · matching ${job.counts.matching} · review ${job.counts.needsReview} · " +
                 "failed ${job.counts.failed} · skipped ${job.counts.skipped}",
         )
+        if (job.plexReport?.playlistTitle == null) {
+            job.plexPlaylist?.let { target ->
+                InfoLine("Plex playlist", target.title)
+            }
+        }
         job.plexReport?.let { report ->
             if (report.unmatched.isNotEmpty()) InfoLine("Plex unmatched", report.unmatched.joinToString(", "))
             report.playlistTitle?.let {
-                InfoLine("Playlist", it + if (report.playlistCreated) " (created)" else "")
+                val suffix = when {
+                    report.playlistCreated -> " (created)"
+                    report.playlistUpdated -> " (updated)"
+                    else -> ""
+                }
+                InfoLine("Playlist", it + suffix)
             }
             report.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }

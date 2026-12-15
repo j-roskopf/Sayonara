@@ -57,6 +57,7 @@ object ApiRoutes {
     const val SettingsCookies = "$Base/settings/cookies"
     const val SpotifyTest = "$Base/settings/spotify/test"
     const val PlexTest = "$Base/settings/plex/test"
+    const val PlexPlaylists = "$Base/plex/playlists"
     const val LayoutPreview = "$Base/layout/preview"
     const val LayoutPresets = "$Base/layout/presets"
     const val YtDlp = "$Base/ytdlp"

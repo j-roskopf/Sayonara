@@ -248,7 +248,7 @@ private fun AppContent(graph: AppGraph) {
                 SayonaraRoute.Jobs, is SayonaraRoute.JobDetail -> ShellDestination.Jobs
                 SayonaraRoute.Downloaded -> ShellDestination.Downloaded
                 is SayonaraRoute.Settings -> ShellDestination.Settings
-                else -> null
+                SayonaraRoute.Connect -> null
             },
             runningCount = runningCount,
             reviewCount = reviewCount,

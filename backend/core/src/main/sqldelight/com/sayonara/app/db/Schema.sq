@@ -2,7 +2,8 @@ CREATE TABLE jobs (
   id TEXT PRIMARY KEY, state TEXT NOT NULL, source_kind TEXT NOT NULL, source_input TEXT NOT NULL,
   source_title TEXT, playlist_title TEXT, template TEXT NOT NULL, quality TEXT NOT NULL,
   force_redownload INTEGER NOT NULL DEFAULT 0, plex_status TEXT NOT NULL, plex_report TEXT,
-  error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT
+  error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT,
+  plex_playlist TEXT
 );
 CREATE INDEX jobs_state ON jobs(state);
 CREATE INDEX jobs_updated ON jobs(updated_at);

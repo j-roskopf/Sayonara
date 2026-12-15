@@ -9,6 +9,7 @@ import com.sayonara.app.api.JobSummaryDto
 import com.sayonara.app.api.JobTrackDto
 import com.sayonara.app.api.MatchDto
 import com.sayonara.app.api.PlexJobStatus
+import com.sayonara.app.api.PlexPlaylistTarget
 import com.sayonara.app.api.PlexReport
 import com.sayonara.app.api.SayonaraJson
 import com.sayonara.app.api.SourceKind
@@ -46,6 +47,7 @@ class JobStore(
                 if (job.forceRedownload) 1 else 0,
                 json.encodeToString(PlexJobStatus.serializer(), job.plex),
                 job.plexReport?.let { json.encodeToString(PlexReport.serializer(), it) },
+                job.plexPlaylist?.let { json.encodeToString(PlexPlaylistTarget.serializer(), it) },
                 null,
                 job.createdAt,
                 job.updatedAt,
@@ -70,6 +72,7 @@ class JobStore(
                 if (job.forceRedownload) 1 else 0,
                 json.encodeToString(PlexJobStatus.serializer(), job.plex),
                 job.plexReport?.let { json.encodeToString(PlexReport.serializer(), it) },
+                job.plexPlaylist?.let { json.encodeToString(PlexPlaylistTarget.serializer(), it) },
                 null,
                 job.updatedAt,
                 null,
@@ -265,6 +268,9 @@ class JobStore(
             .getOrDefault(PlexJobStatus.NotConfigured),
         plexReport = plex_report?.let {
             runCatching { json.decodeFromString(PlexReport.serializer(), it) }.getOrNull()
+        },
+        plexPlaylist = plex_playlist?.let {
+            runCatching { json.decodeFromString(PlexPlaylistTarget.serializer(), it) }.getOrNull()
         },
         createdAt = created_at,
         updatedAt = updated_at,

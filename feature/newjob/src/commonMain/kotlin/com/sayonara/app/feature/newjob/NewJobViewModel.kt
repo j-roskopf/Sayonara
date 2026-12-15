@@ -7,6 +7,8 @@ import com.sayonara.app.api.DuplicateStatus
 import com.sayonara.app.api.JobDto
 import com.sayonara.app.api.LayoutPreset
 import com.sayonara.app.api.ParseError
+import com.sayonara.app.api.PlexPlaylistDto
+import com.sayonara.app.api.PlexPlaylistTarget
 import com.sayonara.app.api.SourceInput
 import com.sayonara.app.api.SourceKind
 import com.sayonara.app.api.SourceParser
@@ -14,6 +16,7 @@ import com.sayonara.app.api.SourceRef
 import com.sayonara.app.api.StartJobRequest
 import com.sayonara.app.api.TrackMetadataDto
 import com.sayonara.app.data.server.JobsRepository
+import com.sayonara.app.data.server.SayonaraApiException
 import com.sayonara.app.data.server.SettingsRepository
 import com.sayonara.app.data.settings.LocalPreferences
 import com.sayonara.app.domain.UserMessage
@@ -42,6 +45,13 @@ data class NewJobUiState(
     val quality: AudioQuality = AudioQuality.V0,
     val forceRedownload: Boolean = false,
     val downloadImmediately: Boolean = false,
+    val plexEnabled: Boolean = false,
+    val addToPlexPlaylist: Boolean = false,
+    val plexPlaylists: List<PlexPlaylistDto> = emptyList(),
+    val plexPlaylistsLoading: Boolean = false,
+    val plexPlaylistsLoaded: Boolean = false,
+    val plexPlaylistsError: String? = null,
+    val selectedPlexPlaylist: PlexPlaylistTarget? = null,
     val presets: List<LayoutPreset> = emptyList(),
     val templateErrors: List<LayoutValidationError> = emptyList(),
     val previewRows: List<LayoutPreviewRow> = emptyList(),
@@ -65,9 +75,16 @@ class NewJobViewModel(
     fun load() {
         viewModelScope.launch {
             if (settings.settings.value == null) {
-                runCatching { settings.load() }
+                try {
+                    settings.load()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Settings stay default until reachable.
+                }
             }
             val current = settings.settings.value
+            val plexEnabled = current?.plex?.enabled == true
             val template = preferences.lastTemplate.value
                 ?: current?.layout?.defaultTemplate
                 ?: "{artist}/{album}/{title}"
@@ -76,6 +93,9 @@ class NewJobViewModel(
                     template = template,
                     quality = current?.downloads?.defaultQuality ?: it.quality,
                     presets = buildPresets(current?.layout?.customPresets.orEmpty()),
+                    plexEnabled = plexEnabled,
+                    addToPlexPlaylist = if (plexEnabled) it.addToPlexPlaylist else false,
+                    selectedPlexPlaylist = if (plexEnabled) it.selectedPlexPlaylist else null,
                 )
             }
             validation(_state.value.template)
@@ -96,6 +116,7 @@ class NewJobViewModel(
 
     private var lastSharedLink: String? = null
     private var resolveJob: Job? = null
+    private var plexPlaylistsJob: Job? = null
 
     /** Returns true when the link is new (so the route should resolve it). */
     fun onSharedLink(link: String): Boolean {
@@ -131,6 +152,80 @@ class NewJobViewModel(
     fun setDownloadImmediately(value: Boolean) {
         _state.update { it.copy(downloadImmediately = value) }
         viewModelScope.launch { preferences.setDownloadImmediately(value) }
+    }
+
+    fun setAddToPlexPlaylist(enabled: Boolean) {
+        val current = _state.value
+        _state.update { state ->
+            val selectedIds = if (
+                enabled &&
+                state.selectedIds.isEmpty() &&
+                state.draft?.tracks?.size == 1
+            ) {
+                setOf(state.draft.tracks.first().id)
+            } else {
+                state.selectedIds
+            }
+            state.copy(
+                addToPlexPlaylist = enabled,
+                selectedIds = selectedIds,
+                error = null,
+            )
+        }
+        if (enabled && ((!current.plexPlaylistsLoaded && !current.plexPlaylistsLoading) || current.plexPlaylistsError != null)) {
+            refreshPlexPlaylists()
+        }
+    }
+
+    fun selectPlexPlaylist(playlist: PlexPlaylistDto) {
+        _state.update {
+            it.copy(
+                selectedPlexPlaylist = PlexPlaylistTarget(playlist.ratingKey, playlist.title),
+                error = null,
+            )
+        }
+    }
+
+    fun refreshPlexPlaylists() {
+        plexPlaylistsJob?.cancel()
+        _state.update {
+            it.copy(
+                plexPlaylistsLoading = true,
+                plexPlaylistsError = null,
+            )
+        }
+        plexPlaylistsJob = viewModelScope.launch {
+            try {
+                val playlists = settings.plexPlaylists()
+                _state.update { state ->
+                    val existingSelection = state.selectedPlexPlaylist?.let { chosen ->
+                        playlists.firstOrNull { it.ratingKey == chosen.ratingKey }
+                            ?.let { PlexPlaylistTarget(it.ratingKey, it.title) }
+                    }
+                    state.copy(
+                        plexPlaylists = playlists,
+                        plexPlaylistsLoading = false,
+                        plexPlaylistsLoaded = true,
+                        plexPlaylistsError = null,
+                        selectedPlexPlaylist = existingSelection,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                val message = if (error is SayonaraApiException && (error.status == 404 || error.status == 405)) {
+                    "Your Sayonara server needs to be updated to list Plex playlists."
+                } else {
+                    error.message ?: "Could not load Plex playlists."
+                }
+                _state.update {
+                    it.copy(
+                        plexPlaylistsLoading = false,
+                        plexPlaylistsError = message,
+                    )
+                }
+            }
+        }
     }
 
     fun toggleTrack(trackId: String) {
@@ -181,9 +276,20 @@ class NewJobViewModel(
                     current.template,
                 )
                 applyDraft(job)
-                if (_state.value.downloadImmediately) {
-                    _state.update { it.copy(resolving = false) }
-                    startDraft(onStarted)
+                val latest = _state.value
+                if (latest.downloadImmediately) {
+                    if (latest.addToPlexPlaylist && latest.selectedPlexPlaylist == null) {
+                        _state.update {
+                            it.copy(
+                                resolving = false,
+                                busy = false,
+                                error = UserMessage("Choose a Plex playlist before starting."),
+                            )
+                        }
+                    } else {
+                        _state.update { it.copy(resolving = false) }
+                        startDraft(onStarted)
+                    }
                 } else {
                     _state.update { it.copy(resolving = false, busy = false) }
                 }
@@ -226,7 +332,19 @@ class NewJobViewModel(
     }
 
     private fun startDraft(onStarted: (String) -> Unit) {
-        val draft = _state.value.draft ?: return
+        val current = _state.value
+        val draft = current.draft ?: return
+        if (current.addToPlexPlaylist && current.selectedPlexPlaylist == null) {
+            _state.update {
+                it.copy(
+                    resolving = false,
+                    busy = false,
+                    error = UserMessage("Choose a Plex playlist or turn off Add to Plex playlist."),
+                )
+            }
+            return
+        }
+        val targetPlaylist = current.selectedPlexPlaylist.takeIf { current.addToPlexPlaylist }
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
@@ -237,6 +355,7 @@ class NewJobViewModel(
                         template = _state.value.template,
                         quality = _state.value.quality,
                         forceRedownload = _state.value.forceRedownload,
+                        plexPlaylist = targetPlaylist,
                     ),
                 )
                 viewModelScope.launch { preferences.setLastTemplate(_state.value.template) }
@@ -257,14 +376,19 @@ class NewJobViewModel(
     }
 
     private fun applyDraft(job: JobDto) {
-        _state.update {
-            it.copy(
-                draft = job,
-                template = job.template,
-                selectedIds = job.tracks
+        _state.update { state ->
+            val defaultSelected = if (state.addToPlexPlaylist && job.tracks.size == 1) {
+                job.tracks.map { track -> track.id }.toSet()
+            } else {
+                job.tracks
                     .filter { track -> track.duplicate is DuplicateStatus.None }
                     .map { track -> track.id }
-                    .toSet(),
+                    .toSet()
+            }
+            state.copy(
+                draft = job,
+                template = job.template,
+                selectedIds = defaultSelected,
                 error = null,
             )
         }

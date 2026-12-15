@@ -75,6 +75,7 @@ class SayonaraServices(
     val csvUploads: CsvUploadService,
     val updater: YtDlpUpdater,
     val plexTest: com.sayonara.app.backend.plex.PlexConnectionTest,
+    val plexPlaylists: com.sayonara.app.backend.plex.PlexPlaylistsService,
     val spotifyTest: suspend () -> com.sayonara.app.api.CheckReport,
 ) {
     suspend fun ytDlpStatus(): YtDlpStatus = updater.currentStatus()
@@ -114,6 +115,7 @@ fun Route.apiRoutes(services: SayonaraServices) {
                     template = request.template,
                     quality = request.quality,
                     forceRedownload = request.forceRedownload,
+                    plexPlaylist = request.plexPlaylist,
                 )
             } else {
                 services.engine.resolve(request.source, request.template)
@@ -264,6 +266,10 @@ fun Route.apiRoutes(services: SayonaraServices) {
 
         post("/settings/plex/test") {
             call.respond(services.plexTest.run())
+        }
+
+        get("/plex/playlists") {
+            call.respond(services.plexPlaylists.list())
         }
 
         get("/layout/presets") {

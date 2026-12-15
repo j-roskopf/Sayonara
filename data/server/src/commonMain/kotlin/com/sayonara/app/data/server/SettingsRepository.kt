@@ -5,6 +5,7 @@ import com.sayonara.app.api.CheckResult
 import com.sayonara.app.api.LayoutPreview
 import com.sayonara.app.api.LayoutPreviewRequest
 import com.sayonara.app.api.LayoutPreset
+import com.sayonara.app.api.PlexPlaylistDto
 import com.sayonara.app.api.SecretStatus
 import com.sayonara.app.api.ServerSettingsDto
 import com.sayonara.app.api.YtDlpStatus
@@ -105,6 +106,8 @@ class SettingsRepository(private val api: SayonaraApi) {
     suspend fun testSpotify(): CheckReport = runTest { api.spotifyTest() }
 
     suspend fun testPlex(): CheckReport = runTest { api.plexTest() }
+
+    suspend fun plexPlaylists(): List<PlexPlaylistDto> = api.plexPlaylists()
 
     /**
      * A failed test request is itself a result worth showing: reporting it as a check keeps the
