@@ -8,6 +8,9 @@ import com.sayonara.app.api.PlexReport
 import com.sayonara.app.api.PlexSettings
 import com.sayonara.app.backend.ApiException
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.pluginOrNull
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.statement.bodyAsText
@@ -46,6 +49,7 @@ class PlexClient(
     private suspend fun requestRaw(
         path: String,
         httpMethod: HttpMethod = HttpMethod.Get,
+        timeoutMillis: Long? = null,
     ): String {
         val response = httpClient.request("$base$path") {
             method = httpMethod
@@ -53,6 +57,12 @@ class PlexClient(
             // Plex answers JSON whenever the request accepts it, so ask for XML explicitly.
             // The client must also be free of JSON content negotiation; see createPlexHttpClient.
             header(HttpHeaders.Accept, ContentType.Application.Xml)
+            if (timeoutMillis != null && httpClient.pluginOrNull(HttpTimeout) != null) {
+                timeout {
+                    requestTimeoutMillis = timeoutMillis
+                    socketTimeoutMillis = timeoutMillis
+                }
+            }
         }
         val body = response.bodyAsText()
         if (response.status.value >= 400) {
@@ -91,7 +101,18 @@ class PlexClient(
     }
 
     suspend fun tracks(sectionId: String): List<PlexTrack> =
-        parseTracks(parse(requestRaw("/library/sections/$sectionId/all?type=10")))
+        parseTracks(
+            parse(
+                requestRaw(
+                    path = "/library/sections/$sectionId/all?type=10",
+                    timeoutMillis = SectionListingTimeoutMillis,
+                ),
+            ),
+        )
+
+    private companion object {
+        const val SectionListingTimeoutMillis = 180_000L
+    }
 
     suspend fun searchTracks(query: String): List<PlexTrack> {
         val encoded = URLEncoder.encode(query, Charsets.UTF_8)
@@ -204,6 +225,24 @@ object PathMap {
     }
 }
 
+/**
+ * Plex stores the tag title, so a query carrying "(feat. …)" or a remix suffix finds nothing.
+ * Widening it costs only recall in the result set; the exact path comparison still decides.
+ */
+internal fun plexSearchQuery(title: String): String =
+    title.substringBefore(" (").trim().ifBlank { title }
+
+internal fun plexSearchQueries(title: String): List<String> = buildList {
+    val primary = plexSearchQuery(title)
+    add(primary)
+    if (" - " in primary) {
+        val beforeDash = primary.substringBefore(" - ").trim()
+        if (beforeDash.isNotEmpty() && beforeDash != primary) {
+            add(beforeDash)
+        }
+    }
+}
+
 object PlexPaths {
     private val replacements = listOf(
         "\uFEFF" to "",
@@ -294,6 +333,37 @@ class PlexSync(
         }
 
         val fileMap = mutableMapOf<String, String>()
+        val searchFallback = mutableMapOf<String, List<PlexTrack>>()
+        val needsPlaylist = job.plexPlaylist != null ||
+            (settings.plex.createPlaylists && !job.source.playlistTitle.isNullOrBlank())
+        val duplicateTracks = if (needsPlaylist) {
+            job.tracks.filter { track ->
+                val state = track.state
+                state is com.sayonara.app.api.TrackState.Skipped && state.existingPath != null
+            }
+        } else {
+            emptyList()
+        }
+
+        suspend fun searchIntoMap(track: com.sayonara.app.api.JobTrackDto, expectedNormalizedPath: String) {
+            val combined = mutableListOf<PlexTrack>()
+            for (query in plexSearchQueries(track.metadata.title)) {
+                val results = try {
+                    client.searchTracks(query)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                combined += results
+                results.forEach { result ->
+                    result.file?.let { fileMap[PlexPaths.normalize(it)] = result.ratingKey }
+                }
+                if (expectedNormalizedPath in fileMap) break
+            }
+            searchFallback[track.id] = combined
+        }
+
         if (published.isNotEmpty()) {
             if (folders.isEmpty()) {
                 client.refreshSection(sectionId, null)
@@ -305,8 +375,13 @@ class PlexSync(
 
             val deadline = System.currentTimeMillis() + plexSettings.matchTimeoutSeconds * 1000L
             while (true) {
-                client.tracks(sectionId).forEach { track ->
-                    track.file?.let { fileMap[PlexPaths.normalize(it)] = track.ratingKey }
+                published.forEach { track ->
+                    val state = track.state as com.sayonara.app.api.TrackState.Published
+                    val plexPath = PathMap.plexPathForLocal(libraryDir.resolve(state.relativePath), plexSettings.pathMaps)
+                    val normalized = PlexPaths.normalize(plexPath)
+                    if (normalized !in fileMap) {
+                        searchIntoMap(track, normalized)
+                    }
                 }
                 val missing = localFiles.filter { local ->
                     val plexPath = PathMap.plexPathForLocal(local, plexSettings.pathMaps)
@@ -315,15 +390,39 @@ class PlexSync(
                 if (missing.isEmpty() || System.currentTimeMillis() >= deadline) break
                 sleep(plexSettings.matchWaitSeconds * 1000L)
             }
-        } else {
-            val hasDuplicatePaths = job.tracks.any { track ->
-                val state = track.state
-                state is com.sayonara.app.api.TrackState.Skipped && state.existingPath != null
+        }
+
+        duplicateTracks.forEach { track ->
+            val state = track.state as com.sayonara.app.api.TrackState.Skipped
+            val existingPath = state.existingPath ?: return@forEach
+            val plexPath = PathMap.plexPathForLocal(libraryDir.resolve(existingPath), plexSettings.pathMaps)
+            val normalized = PlexPaths.normalize(plexPath)
+            if (normalized !in fileMap) {
+                searchIntoMap(track, normalized)
             }
-            if (hasDuplicatePaths && (job.plexPlaylist != null || (settings.plex.createPlaylists && !job.source.playlistTitle.isNullOrBlank()))) {
-                client.tracks(sectionId).forEach { track ->
-                    track.file?.let { fileMap[PlexPaths.normalize(it)] = track.ratingKey }
-                }
+        }
+
+        // Only pull the full music section listing if targeted search couldn't match every track
+        // by exact path (e.g., when Plex indexed a different tag title than the source metadata).
+        val unresolvedPaths = localFiles.any { local ->
+            val plexPath = PathMap.plexPathForLocal(local, plexSettings.pathMaps)
+            PlexPaths.normalize(plexPath) !in fileMap
+        } || duplicateTracks.any { track ->
+            val existingPath = (track.state as com.sayonara.app.api.TrackState.Skipped).existingPath
+            existingPath != null && PlexPaths.normalize(
+                PathMap.plexPathForLocal(libraryDir.resolve(existingPath), plexSettings.pathMaps),
+            ) !in fileMap
+        }
+        if (unresolvedPaths) {
+            val sectionTracks = try {
+                client.tracks(sectionId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            sectionTracks.forEach { track ->
+                track.file?.let { fileMap[PlexPaths.normalize(it)] = track.ratingKey }
             }
         }
 
@@ -335,13 +434,7 @@ class PlexSync(
             val plexPath = PathMap.plexPathForLocal(local, plexSettings.pathMaps)
             var key = fileMap[PlexPaths.normalize(plexPath)]
             if (key == null) {
-                val search = try {
-                    client.searchTracks(track.metadata.title)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    emptyList()
-                }
+                val search = searchFallback[track.id] ?: emptyList()
                 key = search.firstOrNull { result ->
                     result.file?.let {
                         PlexPaths.normalize(it) == PlexPaths.normalize(plexPath)
@@ -364,15 +457,11 @@ class PlexSync(
             }
         }
 
-        val duplicateKeys = job.tracks.mapNotNull { track ->
-            val state = track.state
-            if (state is com.sayonara.app.api.TrackState.Skipped && state.existingPath != null) {
-                val local = libraryDir.resolve(state.existingPath)
-                val plexPath = PathMap.plexPathForLocal(local, plexSettings.pathMaps)
-                fileMap[PlexPaths.normalize(plexPath)]
-            } else {
-                null
-            }
+        val duplicateKeys = duplicateTracks.mapNotNull { track ->
+            val existingPath = (track.state as com.sayonara.app.api.TrackState.Skipped).existingPath ?: return@mapNotNull null
+            val local = libraryDir.resolve(existingPath)
+            val plexPath = PathMap.plexPathForLocal(local, plexSettings.pathMaps)
+            fileMap[PlexPaths.normalize(plexPath)]
         }
         val trackKeys = (matchedKeys + duplicateKeys).distinct()
 
@@ -567,7 +656,7 @@ class PlexConnectionTest(
             val expected = PathMap.plexPathForLocal(libraryDir.resolve(record.relativePath), plexSettings.pathMaps)
             // A search failure is not a path problem; saying so beats blaming every sampled track.
             val candidates = try {
-                client.searchTracks(searchQuery(record.title))
+                client.searchTracks(plexSearchQuery(record.title))
             } catch (error: Exception) {
                 return CheckResult("pathMap", false, "Could not search Plex: ${error.message}")
             }
@@ -605,13 +694,6 @@ class PlexConnectionTest(
 
     private fun holds(track: PlexTrack, expected: String): Boolean =
         track.file != null && PlexPaths.normalize(track.file) == PlexPaths.normalize(expected)
-
-    /**
-     * Plex stores the tag title, so a query carrying "(feat. …)" or a remix suffix finds nothing.
-     * Widening it costs only recall in the result set; the exact path comparison still decides.
-     */
-    private fun searchQuery(title: String): String =
-        title.substringBefore(" (").trim().ifBlank { title }
 
     /** The detail renders as one line of body text, so only the first few problems are useful. */
     private fun summarize(problems: List<String>, sampled: Int): String {
