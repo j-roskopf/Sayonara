@@ -23,7 +23,6 @@ import com.sayonara.app.api.JobState
 import com.sayonara.app.data.network.SessionEvents
 import com.sayonara.app.data.settings.ServerConfig
 import com.sayonara.app.di.AppGraph
-import com.sayonara.app.di.createSayonaraAppGraph
 import com.sayonara.app.domain.ConnectionState
 import com.sayonara.app.feature.connect.ConnectRoute
 import com.sayonara.app.feature.connect.ConnectViewModel
@@ -40,9 +39,9 @@ import com.sayonara.app.feature.settings.SettingsViewModel
 import com.sayonara.app.navigation.SayonaraNavigator
 import com.sayonara.app.navigation.SayonaraRoute
 import com.sayonara.app.navigation.SayonaraRoutes
-import com.sayonara.app.platform.PlatformStorage
+import com.sayonara.app.platform.JobNavigationInbox
+import com.sayonara.app.platform.JobNotificationTarget
 import com.sayonara.app.platform.SharedLinkInbox
-import com.sayonara.app.platform.createSecureCredentialStore
 import com.sayonara.app.platform.initialRoutePath
 import com.sayonara.app.platform.isDebugBuild
 import com.sayonara.app.platform.updateRoutePath
@@ -56,15 +55,17 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SayonaraApp(graph: AppGraph? = null) {
-    val actualGraph = graph ?: remember {
-        createSayonaraAppGraph(PlatformStorage(), createSecureCredentialStore())
-    }
+    val actualGraph = graph ?: remember { SayonaraAppHost.getOrCreate() }
     var ready by remember { mutableStateOf(false) }
     val theme by actualGraph.preferences.theme.collectAsState()
 
-    LaunchedEffect(Unit) {
-        actualGraph.serverConfig.load()
-        actualGraph.preferences.load()
+    LaunchedEffect(actualGraph) {
+        if (graph == null) {
+            SayonaraAppHost.ensureLoaded()
+        } else {
+            actualGraph.serverConfig.load()
+            actualGraph.preferences.load()
+        }
         ready = true
     }
     LaunchedEffect(actualGraph) {
@@ -87,10 +88,13 @@ fun SayonaraApp(graph: AppGraph? = null) {
 @Composable
 private fun AppContent(graph: AppGraph) {
     val config = graph.serverConfig
-    val initialRoute = remember(config.isConnected) {
+    val serverUrl by config.serverUrl.collectAsState()
+    val token by config.token.collectAsState()
+    val isConnected = !serverUrl.isNullOrBlank() && !token.isNullOrBlank()
+    val initialRoute = remember(isConnected) {
         val deepLink = initialRoutePath()?.let(SayonaraRoutes::routeFor)
         when {
-            !config.isConnected -> SayonaraRoute.Connect
+            !isConnected -> SayonaraRoute.Connect
             deepLink != null && deepLink != SayonaraRoute.Connect -> deepLink
             else -> SayonaraRoute.NewJob
         }
@@ -104,11 +108,9 @@ private fun AppContent(graph: AppGraph) {
     val current = navigator.current
 
     DisposableEffect(graph) {
-        if (config.isConnected) {
-            graph.jobsRepository.start()
-        }
+        graph.backgroundJobMonitor.attachUi(config.isConnected)
         onDispose {
-            graph.jobsRepository.stop()
+            graph.backgroundJobMonitor.detachUi()
         }
     }
     LaunchedEffect(Unit) {
@@ -116,9 +118,21 @@ private fun AppContent(graph: AppGraph) {
             navigator.replaceRoot(SayonaraRoute.NewJob)
         }
     }
+    LaunchedEffect(isConnected) {
+        if (!isConnected) return@LaunchedEffect
+        JobNavigationInbox.targets.collect { target ->
+            when (target) {
+                JobNotificationTarget.JobsList -> navigator.replaceRoot(SayonaraRoute.Jobs)
+                is JobNotificationTarget.JobDetail -> {
+                    navigator.replaceRoot(SayonaraRoute.Jobs)
+                    navigator.push(SayonaraRoute.JobDetail(target.jobId))
+                }
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         SessionEvents.unauthorized.collect {
-            graph.jobsRepository.stop()
+            graph.backgroundJobMonitor.onDisconnected()
             navigator.replaceRoot(SayonaraRoute.Connect)
         }
     }
@@ -151,7 +165,7 @@ private fun AppContent(graph: AppGraph) {
                             ConnectViewModel(graph.serverConfig, graph.serverRepository)
                         },
                         onConnected = {
-                            graph.jobsRepository.start()
+                            graph.backgroundJobMonitor.onConnected()
                             navigator.replaceRoot(SayonaraRoute.NewJob)
                         },
                     )
@@ -161,6 +175,7 @@ private fun AppContent(graph: AppGraph) {
                         viewModel = viewModel(key = "new-job") {
                             NewJobViewModel(
                                 graph.jobsRepository,
+                                graph.jobSubmissionManager,
                                 graph.settingsRepository,
                                 graph.preferences,
                             )
@@ -205,7 +220,7 @@ private fun AppContent(graph: AppGraph) {
                             )
                         },
                         onDisconnected = {
-                            graph.jobsRepository.stop()
+                            graph.backgroundJobMonitor.onDisconnected()
                             navigator.replaceRoot(SayonaraRoute.Connect)
                         },
                     )

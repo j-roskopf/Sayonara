@@ -1,7 +1,10 @@
 package com.sayonara.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
@@ -11,8 +14,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.core.content.ContextCompat
+import com.sayonara.app.platform.AndroidBackgroundJobHost
 import com.sayonara.app.platform.AndroidContextHolder
 import com.sayonara.app.platform.AndroidFilePickerHolder
+import com.sayonara.app.platform.JobNavigationInbox
 import com.sayonara.app.platform.PickedFile
 import com.sayonara.app.platform.SharedLinkInbox
 import kotlinx.coroutines.CompletableDeferred
@@ -25,22 +31,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AndroidContextHolder.install(application)
-        consumeShare(intent)
+        AndroidBackgroundJobController.install(application)
+        consumeIntent(intent)
         setContent {
             SayonaraApp()
             AndroidFilePickerHost(this)
+            AndroidNotificationPermissionHost(this)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        consumeShare(intent)
+        consumeIntent(intent)
     }
 
-    private fun consumeShare(intent: Intent?) {
-        val url = ShareIntentParser.sourceFrom(intent) ?: return
-        SharedLinkInbox.publish(url)
+    private fun consumeIntent(intent: Intent?) {
+        ShareIntentParser.sourceFrom(intent)?.let(SharedLinkInbox::publish)
+        NotificationIntentParser.targetFrom(intent)?.let(JobNavigationInbox::open)
     }
 }
 
@@ -80,5 +88,27 @@ private fun AndroidFilePickerHost(activity: ComponentActivity) {
             deferred.await()
         }
         onDispose { AndroidFilePickerHolder.pick = null }
+    }
+}
+
+@Composable
+private fun AndroidNotificationPermissionHost(activity: ComponentActivity) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val requested = remember { booleanArrayOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+    DisposableEffect(activity) {
+        AndroidBackgroundJobHost.requestNotificationPermission = {
+            val alreadyGranted = ContextCompat.checkSelfPermission(
+                activity,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!alreadyGranted && !requested[0]) {
+                requested[0] = true
+                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        onDispose {
+            AndroidBackgroundJobHost.requestNotificationPermission = null
+        }
     }
 }
