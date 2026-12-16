@@ -15,6 +15,8 @@ import com.sayonara.app.api.SourceParser
 import com.sayonara.app.api.SourceRef
 import com.sayonara.app.api.StartJobRequest
 import com.sayonara.app.api.TrackMetadataDto
+import com.sayonara.app.data.server.JobSubmissionActivity
+import com.sayonara.app.data.server.JobSubmissionManager
 import com.sayonara.app.data.server.JobsRepository
 import com.sayonara.app.data.server.SayonaraApiException
 import com.sayonara.app.data.server.SettingsRepository
@@ -64,6 +66,7 @@ data class LayoutPreviewRow(val label: String, val path: String)
 
 class NewJobViewModel(
     private val jobs: JobsRepository,
+    private val submissions: JobSubmissionManager,
     private val settings: SettingsRepository,
     private val preferences: LocalPreferences,
 ) : ViewModel() {
@@ -72,7 +75,28 @@ class NewJobViewModel(
     )
     val state: StateFlow<NewJobUiState> = _state.asStateFlow()
 
+    private var observingSubmissions = false
+
     fun load() {
+        if (!observingSubmissions) {
+            observingSubmissions = true
+            viewModelScope.launch {
+                submissions.state.collect { submissionState ->
+                    val activity = submissionState.activity
+                    _state.update { current ->
+                        current.copy(
+                            resolving = activity is JobSubmissionActivity.Resolving,
+                            uploadingCsv = activity is JobSubmissionActivity.UploadingCsv,
+                            busy = submissionState.isBusy,
+                        )
+                    }
+                    val draft = submissionState.latestDraft
+                    if (draft != null && draft.id != _state.value.draft?.id) {
+                        applyDraft(draft)
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             if (settings.settings.value == null) {
                 try {
@@ -267,30 +291,42 @@ class NewJobViewModel(
             _state.update { it.copy(error = UserMessage(current.templateErrors.first().message)) }
             return
         }
+        if (current.downloadImmediately && current.addToPlexPlaylist && current.selectedPlexPlaylist == null) {
+            _state.update {
+                it.copy(
+                    resolving = false,
+                    busy = false,
+                    error = UserMessage("Choose a Plex playlist before starting."),
+                )
+            }
+            return
+        }
         resolveJob?.cancel()
         _state.update { it.copy(resolving = true, error = null, busy = true) }
+        val inputText = current.input.trim()
+        val sourceLabel = current.sourceRef.kind.label
+        val targetPlaylist = current.selectedPlexPlaylist.takeIf { current.addToPlexPlaylist }
         resolveJob = viewModelScope.launch {
             try {
-                val job = jobs.resolve(
-                    SourceInput.Text(current.input.trim()),
-                    current.template,
-                )
-                applyDraft(job)
-                val latest = _state.value
-                if (latest.downloadImmediately) {
-                    if (latest.addToPlexPlaylist && latest.selectedPlexPlaylist == null) {
-                        _state.update {
-                            it.copy(
-                                resolving = false,
-                                busy = false,
-                                error = UserMessage("Choose a Plex playlist before starting."),
-                            )
-                        }
-                    } else {
-                        _state.update { it.copy(resolving = false) }
-                        startDraft(onStarted)
-                    }
+                if (current.downloadImmediately) {
+                    val job = submissions.resolveAndStart(
+                        input = SourceInput.Text(inputText),
+                        template = current.template,
+                        quality = current.quality,
+                        forceRedownload = current.forceRedownload,
+                        plexPlaylist = targetPlaylist,
+                        label = "Starting $sourceLabel…",
+                    )
+                    viewModelScope.launch { preferences.setLastTemplate(current.template) }
+                    _state.update { it.copy(resolving = false, busy = false, error = null) }
+                    onStarted(job.id)
                 } else {
+                    val job = submissions.resolve(
+                        input = SourceInput.Text(inputText),
+                        template = current.template,
+                        label = "Resolving $sourceLabel…",
+                    )
+                    applyDraft(job)
                     _state.update { it.copy(resolving = false, busy = false) }
                 }
             } catch (cancelled: CancellationException) {
@@ -311,10 +347,11 @@ class NewJobViewModel(
         _state.update { it.copy(uploadingCsv = true, busy = true, error = null) }
         viewModelScope.launch {
             try {
-                val upload = jobs.uploadCsv(file.name, file.bytes)
-                val job = jobs.resolveCsv(upload.uploadId, _state.value.template)
+                val job = submissions.uploadAndResolveCsv(file.name, file.bytes, _state.value.template)
                 applyDraft(job)
                 _state.update { it.copy(uploadingCsv = false, busy = false) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
                 _state.update {
                     it.copy(
@@ -345,20 +382,23 @@ class NewJobViewModel(
             return
         }
         val targetPlaylist = current.selectedPlexPlaylist.takeIf { current.addToPlexPlaylist }
+        val template = current.template
+        val label = draft.source.title ?: draft.source.kind.label
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
-                val job = jobs.start(
-                    draft.id,
-                    StartJobRequest(
-                        selectedTrackIds = _state.value.selectedIds.toList(),
-                        template = _state.value.template,
-                        quality = _state.value.quality,
-                        forceRedownload = _state.value.forceRedownload,
+                val job = submissions.startJob(
+                    jobId = draft.id,
+                    label = label,
+                    request = StartJobRequest(
+                        selectedTrackIds = current.selectedIds.toList(),
+                        template = template,
+                        quality = current.quality,
+                        forceRedownload = current.forceRedownload,
                         plexPlaylist = targetPlaylist,
                     ),
                 )
-                viewModelScope.launch { preferences.setLastTemplate(_state.value.template) }
+                viewModelScope.launch { preferences.setLastTemplate(template) }
                 _state.update { it.copy(busy = false) }
                 onStarted(job.id)
             } catch (cancelled: CancellationException) {

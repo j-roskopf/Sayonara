@@ -26,6 +26,10 @@ targets:
       properties:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.sayonara.app.job-refresh
+        UIBackgroundModes:
+          - fetch
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

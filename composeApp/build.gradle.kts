@@ -177,6 +177,7 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.fragment)
             implementation(libs.ktor.client.okhttp)
         }

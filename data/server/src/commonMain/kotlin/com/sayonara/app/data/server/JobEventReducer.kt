@@ -24,11 +24,19 @@ fun reduceJobEvent(state: JobEventState, event: ServerEvent): JobEventState = wh
     is ServerEvent.TrackUpdated -> {
         val details = state.details.toMutableMap()
         val job = details[event.jobId]
+        var jobs = state.jobs
         if (job != null) {
             val tracks = job.tracks.map { track -> if (track.id == event.track.id) event.track else track }
-            details[event.jobId] = job.copy(tracks = tracks, counts = tracks.toTrackCounts())
+            val updatedCounts = tracks.toTrackCounts()
+            details[event.jobId] = job.copy(tracks = tracks, counts = updatedCounts)
+            val summaryIndex = jobs.indexOfFirst { it.id == event.jobId }
+            if (summaryIndex >= 0) {
+                jobs = jobs.toMutableList().apply {
+                    set(summaryIndex, get(summaryIndex).copy(counts = updatedCounts))
+                }
+            }
         }
-        state.copy(details = details)
+        state.copy(jobs = jobs, details = details)
     }
     is ServerEvent.TrackProgress -> {
         val details = state.details.toMutableMap()

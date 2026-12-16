@@ -1,5 +1,6 @@
 package com.sayonara.app.data.server
 
+import com.sayonara.app.api.AudioQuality
 import com.sayonara.app.api.BulkDeleteJobsRequest
 import com.sayonara.app.api.CreateJobRequest
 import com.sayonara.app.api.JobDto
@@ -28,10 +29,24 @@ import kotlinx.coroutines.flow.update
 
 class JobsRepository(
     private val api: SayonaraApi,
-    private val config: ServerConfig,
+    private val serverUrl: () -> String?,
+    private val token: () -> String?,
     private val scope: CoroutineScope,
     client: HttpClient,
 ) {
+    constructor(
+        api: SayonaraApi,
+        config: ServerConfig,
+        scope: CoroutineScope,
+        client: HttpClient,
+    ) : this(
+        api = api,
+        serverUrl = { config.serverUrl.value },
+        token = { config.token.value },
+        scope = scope,
+        client = client,
+    )
+
     private val _jobs = MutableStateFlow<List<JobSummaryDto>>(emptyList())
     val jobs: StateFlow<List<JobSummaryDto>> = _jobs.asStateFlow()
 
@@ -41,11 +56,14 @@ class JobsRepository(
     private val _resolveProgress = MutableStateFlow<String?>(null)
     val resolveProgress: StateFlow<String?> = _resolveProgress.asStateFlow()
 
+    private val _hasLoadedInitialList = MutableStateFlow(false)
+    val hasLoadedInitialList: StateFlow<Boolean> = _hasLoadedInitialList.asStateFlow()
+
     private val stream = ServerEventStream(
         client = client,
         scope = scope,
-        serverUrl = { config.serverUrl.value },
-        token = { config.token.value },
+        serverUrl = serverUrl,
+        token = token,
         poll = { refreshUpdated() },
     )
     val connection: StateFlow<ConnectionState> = stream.connection
@@ -91,6 +109,7 @@ class JobsRepository(
     suspend fun refresh() {
         val page = api.listJobs(limit = 100)
         _jobs.value = page.items
+        _hasLoadedInitialList.value = true
         page.items.firstOrNull()?.updatedAt?.let { lastUpdated = maxOf(lastUpdated ?: it, it) }
     }
 
@@ -131,21 +150,28 @@ class JobsRepository(
     suspend fun create(
         input: SourceInput,
         template: String?,
+        quality: AudioQuality? = null,
         forceRedownload: Boolean = false,
         plexPlaylist: PlexPlaylistTarget? = null,
     ): JobDto {
-        val job = api.createJob(
-            CreateJobRequest(
-                source = input,
-                autoStart = true,
-                template = template,
-                forceRedownload = forceRedownload,
-                plexPlaylist = plexPlaylist,
-            ),
-        )
-        _jobDetails.update { it + (job.id to job) }
-        upsertSummary(job.toSummary())
-        return job
+        _resolveProgress.value = "Resolving…"
+        try {
+            val job = api.createJob(
+                CreateJobRequest(
+                    source = input,
+                    autoStart = true,
+                    template = template,
+                    quality = quality,
+                    forceRedownload = forceRedownload,
+                    plexPlaylist = plexPlaylist,
+                ),
+            )
+            _jobDetails.update { it + (job.id to job) }
+            upsertSummary(job.toSummary())
+            return job
+        } finally {
+            _resolveProgress.value = null
+        }
     }
 
     suspend fun start(jobId: String, request: StartJobRequest): JobDto {
@@ -204,6 +230,13 @@ class JobsRepository(
     }
 
     private fun applyEvent(event: ServerEvent) {
+        if (event is ServerEvent.ResolveProgress) {
+            if (_resolveProgress.value != null) {
+                _resolveProgress.value = event.message?.takeIf { it.isNotBlank() }
+                    ?: if (event.resolvedCount > 0) "Resolved ${event.resolvedCount} tracks…" else "Resolving…"
+            }
+            return
+        }
         val state = reduceJobEvent(
             JobEventState(_jobs.value, _jobDetails.value, lastUpdated),
             event,

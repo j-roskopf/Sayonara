@@ -106,4 +106,23 @@ class JobEventReducerTest {
         assertEquals(emptyList(), state.jobs)
         assertEquals(emptyMap(), state.details)
     }
+
+    @Test
+    fun `track updates also refresh summary counts on the jobs list`() {
+        val initialJob = job(
+            listOf(track("t1", TrackState.Pending), track("t2", TrackState.Pending)),
+            state = JobState.Running,
+        )
+        val state = reduceJobEvent(
+            JobEventState(
+                jobs = listOf(initialJob.toSummary()),
+                details = mapOf(initialJob.id to initialJob),
+                lastUpdated = initialJob.updatedAt,
+            ),
+            ServerEvent.TrackUpdated(2, "job-1", track("t1", TrackState.Published("t1.mp3"))),
+        )
+        assertEquals(1, state.jobs.first().counts.published)
+        assertEquals(1, state.jobs.first().counts.pending)
+        assertEquals(1, state.details.getValue("job-1").counts.published)
+    }
 }
