@@ -7,13 +7,22 @@ import com.sayonara.app.backend.BackendConfig
 import com.sayonara.app.backend.SayonaraDb
 import com.sayonara.app.backend.Time
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.random.Random
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 
 class YtDlpStateStore(
@@ -58,7 +67,12 @@ class YtDlpUpdater(
     private val ytDlp: YtDlp,
     private val store: YtDlpStateStore,
     private val gate: DownloadGate,
-    private val runPip: suspend () -> PipResult = { runPipInstall(config.pipPath) },
+    private val runPip: suspend () -> PipResult = {
+        runPipInstall(
+            pipPath = config.pipPath,
+            processEnv = config.processEnv,
+        )
+    },
     private val onStatus: (YtDlpStatus) -> Unit = {},
     private val clock: () -> String = Time::nowIso,
     private val random: Random = Random.Default,
@@ -69,7 +83,7 @@ class YtDlpUpdater(
     suspend fun currentStatus(): YtDlpStatus {
         val stored = store.load(_updating.value)
         if (stored.version == null) {
-            val detected = runCatching { ytDlp.version() }.getOrNull()
+            val detected = safeVersion()
             if (detected != null) {
                 val updated = stored.copy(version = detected)
                 store.save(updated)
@@ -83,21 +97,29 @@ class YtDlpUpdater(
         if (!force && jobsRunning) {
             com.sayonara.app.backend.jobsRunning()
         }
-        if (_updating.value) {
-            while (_updating.value) delay(100)
+        if (!_updating.compareAndSet(expect = false, update = true)) {
+            _updating.first { !it }
             return currentStatus()
         }
-        _updating.value = true
-        gate.pauseAndWaitIdle()
+        var emittedFinalStatus = false
         try {
-            val before = runCatching { ytDlp.version() }.getOrNull()
-            val result = runCatching { runPip() }
-            val after = runCatching { ytDlp.version() }.getOrNull()
+            onStatus(store.load(updating = true))
+            gate.pauseAndWaitIdle()
+            val before = safeVersion()
+            val result: Result<PipResult> = try {
+                Result.success(runPip())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Result.failure(error)
+            }
+            val after = safeVersion()
             val updateResult: YtDlpUpdateResult = result.fold(
                 onSuccess = { pip ->
                     when {
                         pip.exitCode != 0 -> YtDlpUpdateResult.Failed(
                             pip.stderr.lineSequence().lastOrNull { it.isNotBlank() }?.trim()
+                                ?: pip.stdout.lineSequence().lastOrNull { it.isNotBlank() }?.trim()
                                 ?: "pip exited with ${pip.exitCode}",
                         )
                         before != null && after != null && before == after -> YtDlpUpdateResult.UpToDate
@@ -116,11 +138,23 @@ class YtDlpUpdater(
             )
             store.save(status)
             onStatus(status)
+            emittedFinalStatus = true
             return status
         } finally {
             gate.resume()
             _updating.value = false
+            if (!emittedFinalStatus) {
+                runCatching { onStatus(store.load(updating = false)) }
+            }
         }
+    }
+
+    private suspend fun safeVersion(): String? = try {
+        ytDlp.version()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
 
     /** Launches the daily idle check. The random minute is chosen once per app run. */
@@ -131,26 +165,82 @@ class YtDlpUpdater(
                 val waitMinutes = random.nextInt(0, 24 * 60).coerceAtLeast(1)
                 delay(waitMinutes * 60_000L)
                 if (!jobsRunning()) {
-                    runCatching { update(force = false, jobsRunning = jobsRunning()) }
+                    try {
+                        update(force = false, jobsRunning = jobsRunning())
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Daily update errors are recorded in status by update(); keep the loop alive.
+                    }
                 }
             }
         }
     }
 
     companion object {
-        suspend fun runPipInstall(pipPath: String): PipResult = kotlinx.coroutines.withContext(
-            kotlinx.coroutines.Dispatchers.IO,
-        ) {
-            val process = ProcessBuilder(listOf(pipPath, "install", "-U", "yt-dlp[default]"))
+        const val DefaultPipTimeoutMillis: Long = 10 * 60_000L
+
+        suspend fun runPipInstall(
+            pipPath: String,
+            processEnv: Map<String, String> = emptyMap(),
+            timeoutMillis: Long = DefaultPipTimeoutMillis,
+        ): PipResult = withContext(Dispatchers.IO) {
+            val process = ProcessBuilder(
+                listOf(
+                    pipPath,
+                    "install",
+                    "--no-cache-dir",
+                    "--disable-pip-version-check",
+                    "--timeout",
+                    "30",
+                    "--retries",
+                    "2",
+                    "-U",
+                    "yt-dlp[default]",
+                ),
+            )
                 .redirectErrorStream(false)
+                .apply { environment().putAll(processEnv) }
                 .start()
-            val stdout = process.inputStream.bufferedReader().readText()
-            val stderr = process.errorStream.bufferedReader().readText()
-            if (!process.waitFor(10, TimeUnit.MINUTES)) {
-                process.destroyForcibly()
-                return@withContext PipResult(-1, stdout, "pip timed out")
+            val stdout = BoundedBuffer(256 * 1024)
+            val stderr = BoundedBuffer(256 * 1024)
+            try {
+                coroutineScope {
+                    val stdoutJob = launch {
+                        process.inputStream.use { stream -> stdout.copyFrom(stream) }
+                    }
+                    val stderrJob = launch {
+                        process.errorStream.use { stream -> stderr.copyFrom(stream) }
+                    }
+                    withTimeout(timeoutMillis) {
+                        suspendCancellableCoroutine { continuation ->
+                            process.onExit().whenComplete { _, _ ->
+                                if (continuation.isActive) continuation.resume(Unit)
+                            }
+                            continuation.invokeOnCancellation {
+                                destroyProcessTree(process)
+                            }
+                        }
+                    }
+                    stdoutJob.join()
+                    stderrJob.join()
+                }
+                PipResult(process.exitValue(), stdout.text(), stderr.text())
+            } catch (_: TimeoutCancellationException) {
+                destroyProcessTree(process)
+                PipResult(-1, stdout.text(), "pip timed out")
+            } catch (cancelled: CancellationException) {
+                destroyProcessTree(process)
+                throw cancelled
             }
-            PipResult(process.exitValue(), stdout, stderr)
+        }
+
+        private fun destroyProcessTree(process: Process) {
+            runCatching {
+                process.descendants().forEach { child -> child.destroyForcibly() }
+                process.destroyForcibly()
+            }
+            runCatching { process.waitFor(5, TimeUnit.SECONDS) }
         }
     }
 }

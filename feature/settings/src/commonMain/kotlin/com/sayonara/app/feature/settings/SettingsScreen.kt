@@ -544,8 +544,15 @@ private fun YtDlpSettings(state: SettingsUiState, actions: SettingsActions) {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         ToggleRow("Daily auto-update", draft.ytDlp.autoUpdate, actions.onAutoUpdate)
+        val updating = state.ytDlpUpdating || state.ytDlp?.updating == true
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = actions.onUpdateYtDlp, enabled = state.ytDlp?.updating != true) { Text("Update now") }
+            Button(onClick = actions.onUpdateYtDlp, enabled = !updating) {
+                if (updating) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (updating) "Updating yt-dlp…" else "Update now")
+            }
             OutlinedButton(onClick = actions.onSave) { Text("Save") }
         }
     }

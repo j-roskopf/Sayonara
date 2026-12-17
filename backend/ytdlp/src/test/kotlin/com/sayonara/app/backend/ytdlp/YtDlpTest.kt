@@ -3,18 +3,22 @@
 package com.sayonara.app.backend.ytdlp
 
 import com.sayonara.app.api.AudioQuality
+import com.sayonara.app.api.YtDlpStatus
 import com.sayonara.app.api.YtDlpUpdateResult
 import com.sayonara.app.backend.BackendConfig
 import com.sayonara.app.backend.SayonaraDb
 import com.sayonara.app.backend.DatabaseFactory
 import com.sayonara.app.backend.testing.FakeYtDlp
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -225,6 +229,89 @@ class YtDlpTest {
         }
         // force ignores the running-job check
         failing.update(force = true, jobsRunning = true)
+
+        // falls back to stdout when stderr is blank
+        val stdoutFailing = YtDlpUpdater(
+            config = testConfig(),
+            ytDlp = ytDlp,
+            store = store,
+            gate = gate,
+            runPip = { PipResult(1, "Permission denied\n", "") },
+        )
+        assertEquals(YtDlpUpdateResult.Failed("Permission denied"), stdoutFailing.update().lastResult)
+    }
+
+    @Test
+    fun `updater emits updating status and cleans up gate if cancelled while waiting`() = runTest {
+        val fake = fake().version("2026.1.1")
+        val ytDlp = ytDlp(fake)
+        val db = SayonaraDb(DatabaseFactory(testConfig()).openInMemory())
+        val store = YtDlpStateStore(db)
+        val gate = DownloadGate()
+        val statuses = mutableListOf<YtDlpStatus>()
+        val updater = YtDlpUpdater(
+            config = testConfig(),
+            ytDlp = ytDlp,
+            store = store,
+            gate = gate,
+            runPip = { PipResult(0, "", "") },
+            onStatus = { statuses += it },
+        )
+
+        val downloadStarted = CompletableDeferred<Unit>()
+        val releaseDownload = CompletableDeferred<Unit>()
+        val downloadJob = launch {
+            gate.withDownload {
+                downloadStarted.complete(Unit)
+                releaseDownload.await()
+            }
+        }
+        downloadStarted.await()
+
+        val updateJob = launch {
+            updater.update(force = true, jobsRunning = true)
+        }
+        withContext(Dispatchers.Default) {
+            val deadline = System.currentTimeMillis() + 3_000
+            while (!updater.updating.value && System.currentTimeMillis() < deadline) {
+                delay(10)
+            }
+        }
+        assertTrue(updater.updating.value)
+        assertTrue(statuses.any { it.updating })
+
+        updateJob.cancel()
+        updateJob.join()
+        releaseDownload.complete(Unit)
+        downloadJob.join()
+
+        assertFalse(updater.updating.value)
+        assertFalse(statuses.last().updating)
+        // A new download must not hang after the cancelled update.
+        val resumed = gate.withDownload { "ok" }
+        assertEquals("ok", resumed)
+    }
+
+    @Test
+    fun `runPipInstall enforces timeout and terminates hanging pip process`() = runTest {
+        val dir = Files.createTempDirectory("hang-pip")
+        val script = dir.resolve("pip")
+        Files.writeString(
+            script,
+            """
+            #!/bin/sh
+            echo "starting pip"
+            sleep 30
+            """.trimIndent() + "\n",
+        )
+        Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwxr-xr-x"))
+
+        val result = YtDlpUpdater.runPipInstall(
+            pipPath = script.toString(),
+            timeoutMillis = 250,
+        )
+        assertEquals(-1, result.exitCode)
+        assertEquals("pip timed out", result.stderr)
     }
 
     private fun testConfig() = BackendConfig(

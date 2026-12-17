@@ -1,9 +1,13 @@
 package com.sayonara.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.sayonara.app.api.ServerSettingsDto
+import com.sayonara.app.api.YtDlpStatus
 import com.sayonara.app.domain.SettingsCategory
 import com.sayonara.app.domain.ThemePreference
 import com.sayonara.app.feature.settings.SettingsActions
@@ -20,6 +24,7 @@ class SettingsUpdateInteractionTest {
     private fun actions(
         onCheckForUpdates: () -> Unit = {},
         onInstallUpdate: () -> Unit = {},
+        onUpdateYtDlp: () -> Unit = {},
     ) = SettingsActions(
         onSelectCategory = {},
         onSave = {},
@@ -43,7 +48,7 @@ class SettingsUpdateInteractionTest {
         onUploadCookies = {},
         onTestSpotify = {},
         onTestPlex = {},
-        onUpdateYtDlp = {},
+        onUpdateYtDlp = onUpdateYtDlp,
         onAutoUpdate = {},
         onTheme = {},
         onReplaceToken = {},
@@ -115,5 +120,45 @@ class SettingsUpdateInteractionTest {
         onNodeWithText("Install Sayonara 2026.12.14.1200?").assertExists()
         onNodeWithText("Install now").performClick()
         assertTrue(confirmed)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun ytDlpSettingsTriggersUpdateAndShowsUpdatingState() = runDesktopComposeUiTest(width = 1200, height = 900) {
+        var triggered = false
+        setContent {
+            SayonaraTheme(ThemePreference.Light) {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        category = SettingsCategory.YtDlp,
+                        draft = ServerSettingsDto(),
+                        ytDlp = YtDlpStatus(version = "2026.12.01", updating = false),
+                        ytDlpUpdating = false,
+                    ),
+                    actions = actions(onUpdateYtDlp = { triggered = true }),
+                )
+            }
+        }
+        onNodeWithText("Update now").assertIsEnabled().performClick()
+        assertTrue(triggered)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun ytDlpSettingsDisablesButtonWhileUpdating() = runDesktopComposeUiTest(width = 1200, height = 900) {
+        setContent {
+            SayonaraTheme(ThemePreference.Light) {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        category = SettingsCategory.YtDlp,
+                        draft = ServerSettingsDto(),
+                        ytDlp = YtDlpStatus(version = "2026.12.01", updating = false),
+                        ytDlpUpdating = true,
+                    ),
+                    actions = actions(),
+                )
+            }
+        }
+        onNodeWithText("Updating yt-dlp…").assertIsNotEnabled()
     }
 }

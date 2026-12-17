@@ -12,6 +12,7 @@ import com.sayonara.app.api.SecretStatus
 import com.sayonara.app.api.ServerInfo
 import com.sayonara.app.api.ServerSettingsDto
 import com.sayonara.app.api.YtDlpStatus
+import com.sayonara.app.api.YtDlpUpdateResult
 import com.sayonara.app.data.server.ServerRepository
 import com.sayonara.app.data.server.SettingsRepository
 import com.sayonara.app.data.settings.LocalPreferences
@@ -26,6 +27,7 @@ import com.sayonara.app.layout.LayoutValidationError
 import com.sayonara.app.platform.updateRoutePath
 import com.sayonara.app.updates.AppUpdateService
 import com.sayonara.app.updates.AppUpdateState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +49,7 @@ data class SettingsUiState(
     val spotifyTesting: Boolean = false,
     val plexReport: CheckReport? = null,
     val plexTesting: Boolean = false,
+    val ytDlpUpdating: Boolean = false,
     val templateErrors: List<LayoutValidationError> = emptyList(),
     val previewRows: List<com.sayonara.app.layout.PreviewRow> = emptyList(),
     val theme: ThemePreference = ThemePreference.System,
@@ -235,9 +238,43 @@ class SettingsViewModel(
     }
 
     fun updateYtDlp() {
+        if (_state.value.ytDlpUpdating || _state.value.ytDlp?.updating == true) return
+        _state.update { it.copy(ytDlpUpdating = true, error = null, message = null) }
         viewModelScope.launch {
-            settings.updateYtDlp(force = true)
-            _state.update { it.copy(ytDlp = settings.ytDlp.value) }
+            try {
+                val updated = settings.updateYtDlp(force = true)
+                if (updated != null) {
+                    try {
+                        server.loadInfo()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Keep the updated yt-dlp status even if refreshing server info fails.
+                    }
+                    val message = when (val result = updated.lastResult) {
+                        is YtDlpUpdateResult.Updated -> "Updated yt-dlp to ${result.to}."
+                        YtDlpUpdateResult.UpToDate -> "yt-dlp is already up to date."
+                        is YtDlpUpdateResult.Failed, null -> null
+                    }
+                    _state.update {
+                        it.copy(
+                            ytDlp = updated,
+                            serverInfo = server.info.value,
+                            message = message,
+                            error = null,
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            ytDlp = settings.ytDlp.value,
+                            error = settings.error.value ?: UserMessage("Could not update yt-dlp."),
+                        )
+                    }
+                }
+            } finally {
+                _state.update { it.copy(ytDlpUpdating = false) }
+            }
         }
     }
 
