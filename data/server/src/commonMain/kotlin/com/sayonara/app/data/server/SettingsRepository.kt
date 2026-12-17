@@ -134,10 +134,21 @@ class SettingsRepository(private val api: SayonaraApi) {
         api.layoutPreview(LayoutPreviewRequest(template, jobId))
 
     suspend fun updateYtDlp(force: Boolean = false): YtDlpStatus? = try {
-        api.updateYtDlp(force).also { _ytDlp.value = it }
-    } catch (error: SayonaraApiException) {
-        _error.value = UserMessage(error.error.message)
+        api.updateYtDlp(force).also {
+            _ytDlp.value = it
+            _error.value = null
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        _error.value = ytDlpUpdateError(error)
         null
+    }
+
+    private fun ytDlpUpdateError(error: Exception): UserMessage = when (error) {
+        is SayonaraApiException -> UserMessage(error.error.message, error.error.details["hint"])
+        is HttpRequestTimeoutException -> UserMessage("The yt-dlp update timed out waiting for the server.")
+        else -> UserMessage(error.message ?: "Could not update yt-dlp.")
     }
 
     suspend fun refreshYtDlp() {

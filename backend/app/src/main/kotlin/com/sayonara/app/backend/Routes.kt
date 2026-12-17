@@ -289,7 +289,6 @@ fun Route.apiRoutes(services: SayonaraServices) {
         post("/ytdlp/update") {
             val force = call.request.queryParameters["force"]?.toBooleanStrictOrNull() ?: false
             val status = services.updater.update(force = force, jobsRunning = services.engine.isJobRunning())
-            services.events.emit(ServerEvent.YtDlpStatusChanged(0, status))
             call.respond(status)
         }
 
